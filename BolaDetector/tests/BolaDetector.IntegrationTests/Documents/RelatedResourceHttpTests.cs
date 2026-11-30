@@ -12,6 +12,49 @@ namespace BolaDetector.IntegrationTests;
 public class RelatedResourceHttpTests
 {
     [Test]
+    public async Task Evaluation_UsesHttpLifecycleAndKeepsFallbackAndIndependentLabelsVisible()
+    {
+        await using var factory = DocumentCrudTests.CreateFactory(IPAddress.Loopback);
+        using var client = factory.CreateClient();
+        using var provider = new ServiceCollection().AddDetectionEvaluation().BuildServiceProvider();
+        var executor = new RelatedResourceSequenceExecutor(new LocalHttpRelatedResourceSessions(client));
+        var lifecycle = await executor.ExecuteAsync(Sequence, CancellationToken.None);
+        Assert.That(lifecycle.Succeeded, Is.True);
+        var owner = new ConfiguredIdentity("alice", new TestIdentity(Guid.NewGuid(), Guid.NewGuid(), "member", ""));
+        var update = lifecycle.History.Single(item => item.Resource == "child" && item.Operation == "Update");
+        var cleanup = lifecycle.History.Single(item => item.Resource == "child" && item.Operation == "CleanupDelete");
+        var source = AssessmentSource.AuthorizedHttpLifecycle;
+        var dataset = new EvaluationDataset("integration", 1,
+        [
+            new("update", "Existing HTTP update", AssessmentOperation.Write, source, "lifecycle",
+                new(FindingVerdict.NoViolationObserved, true, false, true, "The owner update should change the protected value."),
+                new LifecycleWriteAssessmentInput("update", lifecycle, "child", update.Order, owner, "org-a",
+                    new("attachment", "write", true, true), 20, LifecycleObservationOrigin.Http, true)),
+            new("cleanup", "Fallback cleanup", AssessmentOperation.Delete, source, "cleanup",
+                new(FindingVerdict.LimitedVerification, true, false, false, "Fallback cleanup is not an authored Delete."),
+                new LifecycleDeleteAssessmentInput("cleanup", lifecycle, "child", cleanup.Order, owner, "org-a",
+                    new("attachment", "delete", true, true), LifecycleObservationOrigin.Http, true)),
+            new("mapping", "Synthetic Read with a deliberately different label", AssessmentOperation.Read, AssessmentSource.Synthetic,
+                "mapping", new(FindingVerdict.NoViolationObserved, false, null, false, "Intentional mismatch for integration verification."),
+                Read: new(false, 200, true, false))
+        ]);
+        var runner = provider.GetRequiredService<RunDetectionEvaluation>();
+
+        var first = runner.Execute("first", dataset);
+        var second = runner.Execute("second", dataset);
+
+        Assert.That(first.Mismatches, Is.EqualTo(new[] { "mapping" }));
+        Assert.That(first.Metrics.Totals.Correct, Is.EqualTo(2));
+        Assert.That(first.Metrics.Totals, Is.EqualTo(second.Metrics.Totals));
+        Assert.That(first.Cases[0].Actual!.Scope!.ExecutionId, Is.EqualTo(lifecycle.ExecutionId));
+        Assert.That(first.Cases[0].Actual!.Scope!.ParentId, Is.EqualTo(lifecycle.Resources[0].Identity!.Id.ToString("N")));
+        Assert.That(first.Cases[0].Actual!.Write!.StateEvidence, Is.EqualTo(RecordedWriteEvidence.IntendedChange));
+        Assert.That(first.Cases[1].Actual!.Delete!.ResultingState, Is.EqualTo(DeleteResultingState.Unavailable));
+        Assert.That(first.AssessmentCounts.Select(item => item.Source).Distinct(),
+            Is.EqualTo(new[] { AssessmentSource.Synthetic, AssessmentSource.AuthorizedHttpLifecycle }));
+    }
+
+    [Test]
     public async Task UnifiedAnalysis_ResolvesThroughDiAndSeparatesObservedHttpWriteFromFallbackCleanup()
     {
         await using var factory = DocumentCrudTests.CreateFactory(IPAddress.Loopback);

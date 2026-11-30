@@ -28,6 +28,9 @@ try
     if (args.FirstOrDefault() == "--unified-detection-analysis")
         return await UnifiedDetectionDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
 
+    if (args.FirstOrDefault() == "--evaluate-detection")
+        return await DetectionEvaluationDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
+
     // Composition root alone selects concrete file, transport and presentation adapters.
     IDetectionConfigurationLoader loader = new JsonDetectionConfigurationLoader();
     var configuration = await loader.LoadAsync(configPath, cancellation.Token);

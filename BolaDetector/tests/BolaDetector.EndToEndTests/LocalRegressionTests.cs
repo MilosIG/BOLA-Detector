@@ -18,6 +18,69 @@ public class LocalRegressionTests
     public void RemoveTemporaryWorkspace() => workspace.Delete(recursive: true);
 
     [Test]
+    public async Task Demo_WhenEvaluationIsSelected_ReportsDeterministicSyntheticAndAuthorizedMetrics()
+    {
+        var first = await RunEvaluationAsync();
+        Assert.That(await RunEvaluationAsync(), Is.EqualTo(first));
+        using var document = JsonDocument.Parse(first);
+        var report = document.RootElement;
+        Assert.That(report.GetProperty("DatasetId").GetString(), Is.EqualTo("bola-evidence"));
+        Assert.That(report.GetProperty("DatasetVersion").GetInt32(), Is.EqualTo(1));
+        Assert.That(report.GetProperty("Limitation").GetString(), Does.Contain("live vulnerability discovery"));
+        AssertEvaluationTotals(report, 35);
+
+        using var lifecycle = JsonDocument.Parse(await RunEvaluationAsync("--authorized-lifecycle"));
+        AssertEvaluationTotals(lifecycle.RootElement, 38);
+        var cases = lifecycle.RootElement.GetProperty("Cases").EnumerateArray().ToArray();
+        Assert.That(cases.Count(item => item.GetProperty("Source").GetString() == "AuthorizedInMemoryLifecycle"), Is.EqualTo(3));
+        Assert.That(cases.Last().GetProperty("Actual").GetProperty("Finding").GetProperty("Verdict").GetString(), Is.EqualTo("LimitedVerification"));
+        await using var invalid = await TestProcess.StartAsync("src", "BolaDetector.Demo", workspace.FullName,
+            ["--evaluate-detection", "--invalid"]);
+        Assert.That(await invalid.WaitForExitAsync(), Is.EqualTo(1), invalid.Diagnostics);
+        Assert.That(invalid.StandardOutput, Is.Empty);
+        Assert.That(Directory.EnumerateFileSystemEntries(workspace.FullName), Is.Empty);
+    }
+
+    [Test]
+    public async Task Demo_WhenHttpEvaluationIsSelected_KeepsHttpAndInMemoryEvidenceSeparate()
+    {
+        await using var api = await LocalApiProcess.StartAsync(workspace.FullName, 5081);
+        using var document = JsonDocument.Parse(await RunEvaluationAsync("--authorized-http-lifecycle"));
+        var report = document.RootElement;
+        AssertEvaluationTotals(report, 40);
+        var cases = report.GetProperty("Cases").EnumerateArray().ToArray();
+        var http = cases.Where(item => item.GetProperty("Source").GetString() == "AuthorizedHttpLifecycle").ToArray();
+        Assert.That(http.Select(item => item.GetProperty("Operation").GetString()), Is.EqualTo(new[] { "Write", "Delete" }));
+        Assert.That(cases.Count(item => item.GetProperty("Source").GetString() == "AuthorizedInMemoryLifecycle"), Is.EqualTo(3));
+        var actual = http[1].GetProperty("Actual");
+        Assert.That(actual.GetProperty("Delete").GetProperty("ResultingState").GetString(), Is.EqualTo("VerifiedAbsent"));
+        api.Client.DefaultRequestHeaders.Add("X-Test-User", "alice");
+        using var absent = await api.Client.GetAsync("/documents/attachments/" + actual.GetProperty("ActualResourceId").GetString());
+        Assert.That(absent.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+    }
+
+    private async Task<string> RunEvaluationAsync(params string[] args)
+    {
+        await using var demo = await TestProcess.StartAsync("src", "BolaDetector.Demo", workspace.FullName,
+            ["--evaluate-detection", .. args]);
+        Assert.That(await demo.WaitForExitAsync(), Is.Zero, demo.Diagnostics);
+        Assert.That(demo.StandardError, Is.Empty, demo.Diagnostics);
+        return demo.StandardOutput;
+    }
+
+    private static void AssertEvaluationTotals(JsonElement report, int count)
+    {
+        var metrics = report.GetProperty("Metrics");
+        var totals = metrics.GetProperty("Totals");
+        Assert.That(totals.GetProperty("Planned").GetInt32(), Is.EqualTo(count));
+        Assert.That(totals.GetProperty("Classified").GetInt32(), Is.EqualTo(count));
+        Assert.That(totals.GetProperty("ExactAccuracy").GetDouble(), Is.EqualTo(1));
+        Assert.That(metrics.GetProperty("ConfusionMatrix").EnumerateArray().Sum(item => item.GetProperty("Count").GetInt32()),
+            Is.EqualTo(count));
+        Assert.That(report.GetProperty("Mismatches").GetArrayLength(), Is.Zero);
+    }
+
+    [Test]
     public async Task Demo_WhenUnifiedDetectionAnalysisIsSelected_ReportsMixedProvenanceAndCounts()
     {
         var first = await RunUnifiedAnalysisAsync();
