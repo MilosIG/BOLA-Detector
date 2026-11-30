@@ -236,6 +236,11 @@ dotnet run --project src/BolaDetector.Demo -c Release -- --inspect-openapi confi
 Pregled učitava lokalnu OpenAPI 3.0.x specifikaciju i prikazuje metapodatke i dijagnostiku.
 [Ugovor pregleda i rezultati faze 7.1](docs/implementation-v7-1-openapi-specification-parsing.md).
 
+Pokreni `dotnet run --project src/BolaDetector.Demo -c Release -- --discover-openapi configs/openapi-example.json`
+za operacije i kandidate za resurse, identifikatore i veze. Komanda radi i sa YAML
+specifikacijom. Kandidati zahtijevaju eksplicitno mapiranje prije upotrebe u scenariju.
+[Pravila otkrivanja i provjera faze 7.2](docs/implementation-v7-2-operation-and-resource-discovery.md).
+
 ## Ostali dijelovi šablona
 
 Glavni `BolaDetector.Api` ima MySQL/EF Core/Identity osnovu i nije potreban za demo. Za bazu i migracije:

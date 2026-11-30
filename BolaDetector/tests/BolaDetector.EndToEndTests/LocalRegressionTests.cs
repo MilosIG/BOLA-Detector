@@ -46,10 +46,40 @@ public class LocalRegressionTests
         Assert.That(listener.Pending(), Is.False);
     }
 
-    private async Task<JsonDocument> InspectAsync(string path, int exitCode)
+    [Test]
+    public async Task Demo_WhenOpenApiDiscoveryIsSelected_ReportsCandidatesAndDoesNotContactDeclaredServers()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var path = Path.Combine(workspace.FullName, "discovery.json");
+        var fixture = """
+            {"openapi":"3.0.3","info":{"title":"Discovery fixture","version":"1"},"servers":[{"url":"SERVER"}],
+            "paths":{"/documents/{id}":{"get":{"parameters":[{"name":"id","in":"path","required":true,
+            "schema":{"type":"string"}}],"responses":{"200":{"description":"OK"}}}}}}
+            """.Replace("SERVER", $"http://127.0.0.1:{port}", StringComparison.Ordinal);
+        await File.WriteAllTextAsync(path, fixture);
+
+        using var discovered = await InspectAsync(path, 0, "--discover-openapi");
+        var report = discovered.RootElement;
+        Assert.That(report.GetProperty("Outcome").GetString(), Is.EqualTo("RequiresReview"));
+        var operation = report.GetProperty("Operations")[0];
+        Assert.That(operation.GetProperty("Key").GetString(), Is.EqualTo("GET /documents/{id}"));
+        Assert.That(operation.GetProperty("Classification").GetString(), Is.EqualTo("Read"));
+        Assert.That(operation.GetProperty("IdentifierCandidates")[0].GetProperty("Role").GetString(), Is.EqualTo("Target"));
+        await File.WriteAllTextAsync(path, fixture.Replace("3.0.3", "3.1.0", StringComparison.Ordinal));
+        using var invalid = await InspectAsync(path, 1, "--discover-openapi");
+        Assert.That(invalid.RootElement.GetProperty("Outcome").GetString(), Is.EqualTo("Failed"));
+        Assert.That(invalid.RootElement.GetProperty("Operations").GetArrayLength(), Is.Zero);
+        Assert.That(invalid.RootElement.GetProperty("Diagnostics").EnumerateArray().Select(item => item.GetProperty("Code").GetString()),
+            Does.Contain("OA_VERSION").And.Contain("OD_INSPECTION_FAILED"));
+        Assert.That(listener.Pending(), Is.False);
+    }
+
+    private async Task<JsonDocument> InspectAsync(string path, int exitCode, string command = "--inspect-openapi")
     {
         await using var demo = await TestProcess.StartAsync("src", "BolaDetector.Demo", workspace.FullName,
-            ["--inspect-openapi", path]);
+            [command, path]);
         Assert.That(await demo.WaitForExitAsync(), Is.EqualTo(exitCode), demo.Diagnostics);
         Assert.That(demo.StandardError, Is.Empty, demo.Diagnostics);
         return JsonDocument.Parse(demo.StandardOutput);

@@ -6,6 +6,13 @@ namespace BolaDetector.Infrastructure;
 
 public static class DetectionServiceCollectionExtensions
 {
+    public static IServiceCollection AddOpenApiDiscovery(this IServiceCollection services)
+    {
+        services.AddOpenApiInspection();
+        services.TryAddSingleton<DiscoverOpenApi>();
+        return services;
+    }
+
     public static IServiceCollection AddOpenApiInspection(this IServiceCollection services)
     {
         services.TryAddSingleton<OpenApiImporter>();

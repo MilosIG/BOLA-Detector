@@ -13,6 +13,9 @@ try
     if (args.FirstOrDefault() == "--inspect-openapi")
         return await OpenApiInspectionDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
 
+    if (args.FirstOrDefault() == "--discover-openapi")
+        return await OpenApiInspectionDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token, discover: true);
+
     if (args.FirstOrDefault() == "--document-sequence")
         return await DocumentSequenceDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
 

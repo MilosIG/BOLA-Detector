@@ -1,4 +1,5 @@
 using BolaDetector.Application;
+using System.Text.Json;
 using BolaDetector.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
@@ -7,6 +8,38 @@ namespace BolaDetector.IntegrationTests;
 
 public class OpenApiInspectionIntegrationTests
 {
+    [Test]
+    public async Task DiscoveryRegistration_UsesInspectionAndPreservesTheEquivalentFixtureOperations()
+    {
+        using var provider = new ServiceCollection().AddOpenApiDiscovery().BuildServiceProvider();
+        var inspector = provider.GetRequiredService<IOpenApiInspector>();
+        var discovery = provider.GetRequiredService<DiscoverOpenApi>();
+        var directory = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "BolaDetector.sln")))
+            directory = directory.Parent;
+        var root = Path.Combine(directory!.FullName, "configs");
+
+        var json = discovery.Execute(await inspector.InspectFileAsync(Path.Combine(root, "openapi-example.json")));
+        var yaml = discovery.Execute(await inspector.InspectFileAsync(Path.Combine(root, "openapi-example.yaml")));
+        var invalid = discovery.Execute(inspector.Inspect("""{"openapi":"3.1.0","info":{"title":"Fixture","version":"1"},"paths":{}}""",
+            OpenApiDocumentFormat.Json));
+
+        Assert.That(json.Succeeded, Is.True);
+        Assert.That(JsonSerializer.Serialize(yaml), Is.EqualTo(JsonSerializer.Serialize(json)));
+        Assert.That(json.Operations.Select(item => item.Key), Is.EqualTo(new[]
+        {
+            "GET /documents/{documentId}", "HEAD /documents/{documentId}", "POST /documents/{documentId}/attachments"
+        }));
+        Assert.That(json.Operations[0].IdentifierCandidates.Single().Role, Is.EqualTo(OpenApiIdentifierRole.Target));
+        Assert.That(json.Operations[0].Metadata.SecurityMode, Is.EqualTo(OpenApiSecurityMode.Inherited));
+        Assert.That(json.Operations[1].Metadata.OperationId, Is.Null);
+        Assert.That(json.Operations[1].Metadata.SecurityMode, Is.EqualTo(OpenApiSecurityMode.ExplicitEmpty));
+        Assert.That(json.Operations[2].Classification, Is.EqualTo(OpenApiOperationCandidate.Create));
+        Assert.That(json.Operations[2].IdentifierCandidates.Single().Role, Is.EqualTo(OpenApiIdentifierRole.Parent));
+        Assert.That(json.Relationships.Single().ChildResourceKey, Is.EqualTo("/documents/{documentId}/attachments"));
+        Assert.That(invalid.Diagnostics.Select(item => item.Code), Does.Contain("OA_VERSION").And.Contain("OD_INSPECTION_FAILED"));
+    }
+
     [Test]
     public async Task InspectionRegistration_ResolvesBothContractsAndLoadsLocalFixtures()
     {
