@@ -90,7 +90,7 @@ public sealed partial class LocalOwnedDocumentClient
         if (outcome is not (DocumentRecoveryOutcome.Confirmed or DocumentRecoveryOutcome.PreviouslyDeleted))
             return new(outcome);
 
-        using var json = await ReadBoundedJsonAsync(response.Content, cancellationToken);
+        using var json = await BoundedJsonResponse.ReadAsync(response.Content, cancellationToken);
         var record = json?.RootElement.Deserialize<CreationResponse>(CreationJsonOptions);
         if (record is null || !Guid.TryParseExact(record.Id, "N", out var id) || id == Guid.Empty ||
             string.IsNullOrEmpty(record.Owner) || string.IsNullOrEmpty(record.Organization) ||

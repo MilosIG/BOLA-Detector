@@ -8,12 +8,17 @@ namespace BolaDetector.Demo;
 
 internal static class RelatedResourceDemo
 {
-    public static async Task<int> RunAsync(string[] args, CancellationToken cancellationToken)
+    public static async Task<int> RunAsync(string[] args, bool useHttp, CancellationToken cancellationToken)
     {
         if (args.Length != 0)
             throw new ArgumentException("The related-resource demo accepts no configuration or target.");
 
-        using var services = new ServiceCollection().AddRelatedResourceSequences().BuildServiceProvider();
+        var registrations = new ServiceCollection();
+        if (useHttp)
+            registrations.AddLocalHttpRelatedResourceSequences();
+        else
+            registrations.AddRelatedResourceSequences();
+        using var services = registrations.BuildServiceProvider();
         var executor = services.GetRequiredService<IRelatedResourceSequenceExecutor>();
         const string document = "document";
         const string attachment = "attachment";

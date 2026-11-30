@@ -10,7 +10,6 @@ public sealed partial class LocalOwnedDocumentClient(HttpClient client, ITestCre
 {
     private const string DocumentRoute = "/documents/{id}";
     private const string LocationPrefix = "/documents/";
-    private const int MaximumBodyBytes = 64 * 1024;
     private static readonly Guid LocalOrganizationId = new("00000000-0000-0000-0000-000000000001");
 
     public async Task<DocumentOperationResult> ExecuteAsync(DocumentStepOperation operation, Guid? id, string? title,
@@ -101,7 +100,7 @@ public sealed partial class LocalOwnedDocumentClient(HttpClient client, ITestCre
     private static async Task<DocumentOperationResult> ReadStateAsync(Guid id, HttpContent content,
         CancellationToken cancellationToken)
     {
-        using var json = await ReadBoundedJsonAsync(content, cancellationToken);
+        using var json = await BoundedJsonResponse.ReadAsync(content, cancellationToken);
         if (json is null)
             return new(DocumentOperationOutcome.Failed, "ResponseTooLarge");
         var root = json.RootElement;
@@ -120,21 +119,5 @@ public sealed partial class LocalOwnedDocumentClient(HttpClient client, ITestCre
             Organization = organization,
             OrganizationId = organization == "org-a" ? LocalOrganizationId : null
         });
-    }
-
-    private static async Task<JsonDocument?> ReadBoundedJsonAsync(HttpContent content, CancellationToken cancellationToken)
-    {
-        using var stream = await content.ReadAsStreamAsync(cancellationToken);
-        using var buffer = new MemoryStream();
-        var bytes = new byte[4096];
-        int count;
-        while ((count = await stream.ReadAsync(bytes, cancellationToken)) > 0)
-        {
-            if (buffer.Length + count > MaximumBodyBytes)
-                return null;
-            buffer.Write(bytes, 0, count);
-        }
-
-        return JsonDocument.Parse(buffer.ToArray());
     }
 }

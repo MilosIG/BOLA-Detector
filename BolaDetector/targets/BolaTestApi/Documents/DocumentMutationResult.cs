@@ -4,5 +4,6 @@ public enum DocumentMutationResult
 {
     Applied,
     NotFound,
-    Forbidden
+    Forbidden,
+    Conflict
 }

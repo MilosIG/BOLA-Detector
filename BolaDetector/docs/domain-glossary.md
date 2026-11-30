@@ -48,3 +48,5 @@ dokazi predstavljaju opaženo ponašanje. Klasifikator poredi te dvije strane.
 | Dokaz veze (Relationship Evidence) | Opaženi identitet roditelja, zasebno upoređen s očekivanim | Application, `RelatedResourceSnapshot.ParentVerified` |
 | Čišćenje prema zavisnostima (Dependency-Aware Cleanup) | Uklanjanje zavisnih resursa uz potvrdu odsustva prije roditelja | Engine, `RelatedResourceCleanup` |
 | Blokirano čišćenje (Blocked Cleanup) | Neriješeno stanje zavisnog resursa sprečava brisanje resursa od kojeg zavisi | Engine, događaj `BlockedByDependent` |
+| Prilog (Attachment) | Sintetički resurs s vlastitim ID-em, vlasništvom, obaveznim roditeljskim dokumentom i cjelobrojnim stanjem | Testni API, `TestAttachment` |
+| Zapis nakon brisanja (Correlation Tombstone) | Sačuvana namjera kreiranja i originalni ID koji sprečavaju ponovno kreiranje istim ključem | Testni API, `AttachmentCreation` |

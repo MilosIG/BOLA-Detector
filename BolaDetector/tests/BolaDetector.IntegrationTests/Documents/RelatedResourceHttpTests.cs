@@ -1,0 +1,151 @@
+using System.Net;
+using System.Net.Http.Json;
+using BolaDetector.Application;
+using BolaDetector.Engine;
+using BolaDetector.Infrastructure;
+using NUnit.Framework;
+
+namespace BolaDetector.IntegrationTests;
+
+public class RelatedResourceHttpTests
+{
+    private static readonly RelatedResourceSequence Sequence = new(
+        [new("parent", RelatedResourceType.Document), new("child", RelatedResourceType.Attachment)],
+        [new("child", "parent", ResourceRelationshipKind.ParentChild)],
+        [
+            new("parent", RelatedResourceOperation.Create, 1),
+            new("parent", RelatedResourceOperation.Observe),
+            new("child", RelatedResourceOperation.Create, 10),
+            new("child", RelatedResourceOperation.Observe),
+            new("child", RelatedResourceOperation.Update, 20),
+            new("child", RelatedResourceOperation.Observe)
+        ]);
+
+    [Test]
+    public async Task Execute_ObservesModificationAndCleansConcurrentExecutionsIndependently()
+    {
+        await using var factory = DocumentCrudTests.CreateFactory(IPAddress.Loopback);
+        using var client = factory.CreateClient();
+        using var observer = DocumentCrudTests.CreateClient(factory, "alice");
+        var executor = new RelatedResourceSequenceExecutor(new LocalHttpRelatedResourceSessions(client));
+        var token = CancellationToken.None;
+
+        var results = await Task.WhenAll(executor.ExecuteAsync(Sequence, token), executor.ExecuteAsync(Sequence, token));
+
+        Assert.That(results.Select(result => result.ExecutionId).Distinct().Count(), Is.EqualTo(2));
+        Assert.That(results.SelectMany(result => result.Resources).Select(resource => resource.Identity!.Id).Distinct().Count(), Is.EqualTo(4));
+        Assert.That(results.SelectMany(result => result.Resources).Select(resource => resource.CreationKey).Distinct().Count(), Is.EqualTo(4));
+        foreach (var result in results)
+        {
+            Assert.That(result.Succeeded, Is.True, result.Failure);
+            Assert.That(result.Resources[1].Observations[0].Observation.State!.Value, Is.EqualTo(10));
+            Assert.That(result.Resources[1].Observations[1].Observation.State!.Value, Is.EqualTo(20));
+            Assert.That(result.Resources[1].Observations[1].Comparison, Is.EqualTo(ResourceComparison.Modified));
+            Assert.That(result.Resources[1].Observations[1].ExpectedParent, Is.EqualTo(result.Resources[0].Identity));
+            Assert.That(result.Resources[1].Observations[1].ParentVerified, Is.True);
+            Assert.That(result.History.Where(entry => entry.Operation == "CleanupDelete").Select(entry => entry.Resource),
+                Is.EqualTo(new[] { "child", "parent" }));
+            await AssertStatusAsync(observer, DocumentPath(result.Resources[0].Identity!.Id), HttpStatusCode.NotFound);
+            await AssertStatusAsync(observer, AttachmentPath(result.Resources[1].Identity!.Id), HttpStatusCode.NotFound);
+        }
+    }
+
+    [Test]
+    public async Task AttachmentCreation_RequiresParentAndKeepsCorrelationAfterDeletion()
+    {
+        await using var factory = DocumentCrudTests.CreateFactory(IPAddress.Loopback);
+        using var client = factory.CreateClient();
+        using var observer = DocumentCrudTests.CreateClient(factory, "alice");
+        var session = new LocalHttpRelatedResourceSessions(client).Open();
+        var token = CancellationToken.None;
+        var parent = (await session.CreateAsync(new(Guid.NewGuid(), RelatedResourceType.Document, null, 1), token)).State!.Identity;
+        var intent = new ResourceCreationIntent(Guid.NewGuid(), RelatedResourceType.Attachment, parent, 10);
+
+        var missingParent = intent with { Parent = parent with { Id = Guid.NewGuid() } };
+        Assert.That((await session.CreateAsync(missingParent, token)).Outcome, Is.EqualTo(RelatedCreationOutcome.Rejected));
+        var equivalent = await Task.WhenAll(session.CreateAsync(intent, token), session.CreateAsync(intent, token));
+        Assert.That(equivalent[0].Outcome, Is.EqualTo(RelatedCreationOutcome.Confirmed));
+        Assert.That(equivalent[1], Is.EqualTo(equivalent[0]));
+        var child = equivalent[0].State!.Identity;
+        Assert.That((await session.ObserveAsync(child, token)).State!.Parent, Is.EqualTo(parent));
+        Assert.That((await session.CreateAsync(intent with { Value = 11 }, token)).Outcome, Is.EqualTo(RelatedCreationOutcome.Rejected));
+        Assert.That((await session.CreateAsync(missingParent, token)).Outcome, Is.EqualTo(RelatedCreationOutcome.Rejected));
+        using var blocked = await observer.DeleteAsync(DocumentPath(parent.Id));
+        Assert.That(blocked.StatusCode, Is.EqualTo(HttpStatusCode.Conflict));
+
+        Assert.That(await session.DeleteAsync(child, token), Is.True);
+        Assert.That(await session.DeleteAsync(parent, token), Is.True);
+        Assert.That((await session.CreateAsync(intent, token)).Outcome, Is.EqualTo(RelatedCreationOutcome.Rejected));
+        Assert.That(await session.RecoverAsync(intent, token), Is.EqualTo(equivalent[0]));
+        await AssertStatusAsync(observer, AttachmentPath(child.Id), HttpStatusCode.NotFound);
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task Execute_WhenCommittedAttachmentResponseIsLost_RequiresRecoveryBeforeRemovingEitherResource(bool recover)
+    {
+        await using var factory = DocumentCrudTests.CreateFactory(IPAddress.Loopback);
+        using var observer = DocumentCrudTests.CreateClient(factory, "alice");
+        using var independent = await observer.PostAsJsonAsync("/documents", new { title = "Independent" });
+        Assert.That(independent.StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        var handler = new DropAttachmentResponse(recover) { InnerHandler = factory.Server.CreateHandler() };
+        using var client = new HttpClient(handler);
+        var executor = new RelatedResourceSequenceExecutor(new LocalHttpRelatedResourceSessions(client));
+
+        var result = await executor.ExecuteAsync(Sequence, CancellationToken.None);
+
+        Assert.That(handler.Attachment, Is.Not.Null);
+        Assert.That(result.Failure, Is.EqualTo("CreateUnconfirmed"));
+        Assert.That(result.Resources[1].Recovered, Is.EqualTo(recover));
+        Assert.That(result.HasUnresolvedCleanup, Is.EqualTo(!recover));
+        Assert.That(result.History.Any(entry => entry.Outcome == "BlockedByDependent"), Is.EqualTo(!recover));
+        var parent = DocumentPath(result.Resources[0].Identity!.Id);
+        var attachment = handler.Attachment!.OriginalString;
+        var expected = recover ? HttpStatusCode.NotFound : HttpStatusCode.OK;
+        await AssertStatusAsync(observer, parent, expected);
+        await AssertStatusAsync(observer, attachment, expected);
+        if (recover)
+            Assert.That(attachment, Is.EqualTo(AttachmentPath(result.Resources[1].Identity!.Id)));
+        else
+        {
+            using var childDeletion = await observer.DeleteAsync(attachment);
+            using var parentDeletion = await observer.DeleteAsync(parent);
+            Assert.That(childDeletion.StatusCode, Is.EqualTo(HttpStatusCode.NoContent));
+            Assert.That(parentDeletion.StatusCode, Is.EqualTo(HttpStatusCode.NoContent));
+        }
+
+        await AssertStatusAsync(observer, independent.Headers.Location!.OriginalString, HttpStatusCode.OK);
+        using var independentDeletion = await observer.DeleteAsync(independent.Headers.Location);
+        Assert.That(independentDeletion.StatusCode, Is.EqualTo(HttpStatusCode.NoContent));
+    }
+
+    private static string DocumentPath(Guid id) => $"/documents/{id:N}";
+    private static string AttachmentPath(Guid id) => $"/documents/attachments/{id:N}";
+
+    private static async Task AssertStatusAsync(HttpClient observer, string path, HttpStatusCode status)
+    {
+        using var response = await observer.GetAsync(path);
+        Assert.That(response.StatusCode, Is.EqualTo(status));
+    }
+
+    private sealed class DropAttachmentResponse(bool recover) : DelegatingHandler
+    {
+        public Uri? Attachment { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (!recover && path.StartsWith("/documents/attachments/creations/", StringComparison.Ordinal))
+                throw new HttpRequestException("Simulated response loss during recovery.");
+
+            var response = await base.SendAsync(request, cancellationToken);
+            if (request.Method != HttpMethod.Post || !path.EndsWith("/attachments", StringComparison.Ordinal) ||
+                response.StatusCode != HttpStatusCode.Created)
+                return response;
+
+            Attachment = response.Headers.Location;
+            response.Dispose();
+            throw new HttpRequestException("Simulated response loss after commit.");
+        }
+    }
+}

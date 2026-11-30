@@ -3,7 +3,7 @@ using BolaTestApi.Documents;
 
 namespace BolaTestApi.Endpoints;
 
-internal static class DocumentCrudEndpoints
+internal static partial class DocumentCrudEndpoints
 {
     private const string IdentityHeader = "X-Test-User";
     private const string CreationKeyHeader = "X-Creation-Key";
@@ -51,6 +51,7 @@ internal static class DocumentCrudEndpoints
         });
         routes.MapDelete("/{id}", (string id, HttpRequest request, TestDocumentStore store) =>
             MutationResponse(store.Delete(id, Owner(request))));
+        MapAttachmentRoutes(routes);
     }
 
     private static ValueTask<object?> RequireLocalTestIdentity(EndpointFilterInvocationContext context,
@@ -87,6 +88,7 @@ internal static class DocumentCrudEndpoints
     {
         DocumentMutationResult.Applied => Results.NoContent(),
         DocumentMutationResult.NotFound => Results.NotFound(),
+        DocumentMutationResult.Conflict => Results.Conflict(),
         _ => Results.StatusCode(403)
     };
 }

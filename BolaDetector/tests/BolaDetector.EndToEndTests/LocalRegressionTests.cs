@@ -28,10 +28,33 @@ public class LocalRegressionTests
         Assert.That(Directory.EnumerateFileSystemEntries(workspace.FullName), Is.Empty);
     }
 
-    private async Task<(Guid Execution, Guid[] Ids, Guid[] Keys)> RunRelatedResourceSequenceAsync()
+    [Test]
+    public async Task Demo_WhenRelatedResourceHttpSequenceIsSelected_VerifiesStateAndIndependentAbsenceTwice()
+    {
+        await using var api = await LocalApiProcess.StartAsync(workspace.FullName, 5081);
+        api.Client.DefaultRequestHeaders.Add("X-Test-User", "alice");
+
+        var first = await RunRelatedResourceSequenceAsync("--related-resource-http-sequence");
+        var second = await RunRelatedResourceSequenceAsync("--related-resource-http-sequence");
+
+        Assert.That(second.Execution, Is.Not.EqualTo(first.Execution));
+        Assert.That(second.Ids.Intersect(first.Ids), Is.Empty);
+        Assert.That(second.Keys.Intersect(first.Keys), Is.Empty);
+        foreach (var run in new[] { first, second })
+        {
+            using var document = await api.Client.GetAsync($"/documents/{run.Ids[0]:N}");
+            using var attachment = await api.Client.GetAsync($"/documents/attachments/{run.Ids[1]:N}");
+            Assert.That(document.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+            Assert.That(attachment.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        }
+        Assert.That(Directory.EnumerateFileSystemEntries(workspace.FullName), Is.Empty);
+    }
+
+    private async Task<(Guid Execution, Guid[] Ids, Guid[] Keys)> RunRelatedResourceSequenceAsync(
+        string argument = "--related-resource-sequence")
     {
         await using var demo = await TestProcess.StartAsync("src", "BolaDetector.Demo", workspace.FullName,
-            ["--related-resource-sequence"]);
+            [argument]);
         Assert.That(await demo.WaitForExitAsync(), Is.Zero, demo.Diagnostics);
         Assert.That(demo.StandardError, Is.Empty, demo.Diagnostics);
         using var output = JsonDocument.Parse(demo.StandardOutput);

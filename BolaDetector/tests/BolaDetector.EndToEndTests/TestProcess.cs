@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Reflection;
 using NUnit.Framework;
 
 namespace BolaDetector.EndToEndTests;
@@ -49,8 +48,9 @@ internal sealed class TestProcess : IAsyncDisposable
         if (directory is null)
             throw new InvalidOperationException("Run process tests from the source checkout.");
 
-        var configuration = typeof(TestProcess).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()!.Configuration;
-        var assembly = Path.Combine(directory.FullName, projectFolder, project, "bin", configuration, "net8.0", project + ".dll");
+        var testProject = Path.Combine(directory.FullName, "tests", typeof(TestProcess).Assembly.GetName().Name!);
+        var outputDirectory = Path.GetRelativePath(testProject, TestContext.CurrentContext.TestDirectory);
+        var assembly = Path.Combine(directory.FullName, projectFolder, project, outputDirectory, project + ".dll");
         if (!File.Exists(assembly))
             throw new FileNotFoundException("Build the test project and its process dependencies first.", assembly);
 

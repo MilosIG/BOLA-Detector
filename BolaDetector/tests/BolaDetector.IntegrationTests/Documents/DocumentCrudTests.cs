@@ -305,9 +305,9 @@ public class DocumentCrudTests
         Assert.That((await client.GetFromJsonAsync<TestDocument>(created.Headers.Location))?.Title, Is.EqualTo("Original"));
     }
 
-    private static WebApplicationFactory<TestApiProgram> CreateFactory(IPAddress address) => new LocalApiFactory(address);
+    internal static WebApplicationFactory<TestApiProgram> CreateFactory(IPAddress address) => new LocalApiFactory(address);
 
-    private static HttpClient CreateClient(WebApplicationFactory<TestApiProgram> factory, string? identity)
+    internal static HttpClient CreateClient(WebApplicationFactory<TestApiProgram> factory, string? identity)
     {
         var client = factory.CreateClient();
         if (identity is not null)

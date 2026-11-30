@@ -14,7 +14,10 @@ try
         return await DocumentSequenceDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
 
     if (args.FirstOrDefault() == "--related-resource-sequence")
-        return await RelatedResourceDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
+        return await RelatedResourceDemo.RunAsync(args.Skip(1).ToArray(), useHttp: false, cancellation.Token);
+
+    if (args.FirstOrDefault() == "--related-resource-http-sequence")
+        return await RelatedResourceDemo.RunAsync(args.Skip(1).ToArray(), useHttp: true, cancellation.Token);
 
     // Composition root alone selects concrete file, transport and presentation adapters.
     IDetectionConfigurationLoader loader = new JsonDetectionConfigurationLoader();

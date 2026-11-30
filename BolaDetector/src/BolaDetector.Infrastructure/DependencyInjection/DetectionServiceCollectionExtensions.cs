@@ -23,6 +23,15 @@ public static class DetectionServiceCollectionExtensions
         return services;
     }
 
+    public static IServiceCollection AddLocalHttpRelatedResourceSequences(this IServiceCollection services)
+    {
+        services.AddTransient<IRelatedResourceSequenceExecutor, RelatedResourceSequenceExecutor>();
+        services.AddHttpClient<IRelatedResourceSessionFactory, LocalHttpRelatedResourceSessions>(
+                client => client.Timeout = Timeout.InfiniteTimeSpan)
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false });
+        return services;
+    }
+
     public static IServiceCollection AddBolaDetection(this IServiceCollection services)
     {
         services.TryAddSingleton(TimeProvider.System);

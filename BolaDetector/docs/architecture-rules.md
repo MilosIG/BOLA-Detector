@@ -66,6 +66,10 @@ Sekvence povezanih resursa koriste poseban aplikacioni port za sesiju.
 Engine validira graf prije otvaranja sesije i vodi jedan registar po izvršavanju.
 Infrastructure u autorizovanoj demonstraciji izoluje sadržaj po sesiji.
 [Model veza, opažanja i čišćenja](implementation-v5-3-resource-relationships-and-state-tracking.md).
+HTTP demonstracija bira lokalni Infrastructure adapter kroz zasebnu DI registraciju.
+Adapter prevodi ograničene HTTP odgovore u postojeće tipizirane dokaze.
+Testni API provjerava vlasništvo i održava integritet roditelja i priloga unutar istog zaključavanja.
+[Ugovor lokalnih HTTP sekvenci](implementation-v5-4-related-resource-http-integration.md).
 
 - Koristi konstruktorsko ubrizgavanje za saradnike. Razrješavanje servisa
   pripada composition root-u. Singleton zahtijeva bezbjednu konkurentnu

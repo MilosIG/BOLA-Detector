@@ -2,7 +2,7 @@ namespace BolaTestApi.Documents;
 
 internal sealed record CreationRecord(Guid Key, string Id, string Owner, string Organization, string IntentDigest);
 
-public sealed class TestDocumentStore
+public sealed partial class TestDocumentStore
 {
     internal const string Organization = "org-a";
     private readonly TestDocument[] fixtures =
@@ -50,16 +50,21 @@ public sealed class TestDocumentStore
 
     private TestDocument CreateDocument(string owner, string title)
     {
-        string id;
+        Guid id;
+        string documentId;
         do
         {
-            id = Guid.NewGuid().ToString("N");
-        } while (documents.ContainsKey(id) || creations.Values.Any(record => record.Id == id));
+            id = Guid.NewGuid();
+            documentId = id.ToString("N");
+        } while (DocumentIdentityExists(documentId) || AttachmentIdentityExists(id));
 
-        var document = new TestDocument(id, owner, Organization, title);
-        documents.Add(id, document);
+        var document = new TestDocument(documentId, owner, Organization, title);
+        documents.Add(documentId, document);
         return document;
     }
+
+    private bool DocumentIdentityExists(string id) =>
+        documents.ContainsKey(id) || creations.Values.Any(record => record.Id == id);
 
     public TestDocument? FindCreated(string id)
     {
@@ -89,6 +94,9 @@ public sealed class TestDocumentStore
                 return DocumentMutationResult.NotFound;
             if (document.Owner != owner)
                 return DocumentMutationResult.Forbidden;
+
+            if (attachments.Values.Any(attachment => attachment.ParentId == id))
+                return DocumentMutationResult.Conflict;
 
             documents.Remove(id);
             return DocumentMutationResult.Applied;

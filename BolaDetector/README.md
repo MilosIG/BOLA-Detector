@@ -189,6 +189,16 @@ Demonstracija u memoriji kreira dokument i prilog, zasebno provjerava vezu i izm
 zatim uklanja prilog prije dokumenta i potvrđuje odsustvo oba resursa.
 [Model i provjera faze 5.3](docs/implementation-v5-3-resource-relationships-and-state-tracking.md).
 
+Za HTTP varijantu prvo pokreni kontrolisani API u zasebnom terminalu.
+
+```powershell
+dotnet run --project targets/BolaTestApi -c Release --no-launch-profile -- --urls http://127.0.0.1:5081
+dotnet run --project src/BolaDetector.Demo -c Release -- --related-resource-http-sequence
+```
+
+HTTP demonstracija koristi sintetički identitet Alice i isti redoslijed koraka kao memorijska demonstracija.
+[HTTP ugovori i provjera faze 5.4](docs/implementation-v5-4-related-resource-http-integration.md).
+
 ## Ostali dijelovi šablona
 
 Glavni `BolaDetector.Api` ima MySQL/EF Core/Identity osnovu i nije potreban za demo. Za bazu i migracije:
