@@ -2,6 +2,31 @@ namespace BolaDetector.Domain;
 
 public static class FindingAnalyzer
 {
+    public static FindingAnalysis AnalyzeRecordedDelete(bool? expectedAllowed, int? statusCode, RecordedDeleteEvidence evidence)
+    {
+        if (!expectedAllowed.HasValue || evidence is not (RecordedDeleteEvidence.StillPresent or RecordedDeleteEvidence.VerifiedAbsence))
+            return new(FindingVerdict.LimitedVerification, "The recorded deletion could not be verified.",
+                "A valid Delete rule, scoped observations, and reliable attribution are required.");
+
+        if (evidence == RecordedDeleteEvidence.VerifiedAbsence)
+            return expectedAllowed.Value
+                ? new(FindingVerdict.NoViolationObserved, "The authorized deletion was observed.",
+                    "An independent observation verified absence after a confirmed present baseline.")
+                : new(FindingVerdict.ConfirmedViolation, "The denied identity's recorded deletion was observed.",
+                    "An independent observation verified attributable absence after a confirmed present baseline.");
+
+        if (!expectedAllowed.Value && statusCode is 401 or 403 or 404)
+            return new(FindingVerdict.NoViolationObserved, "The deletion was rejected and the resource remained present.",
+                "The independent observation verified continued presence.");
+
+        if (!expectedAllowed.Value && statusCode is >= 200 and < 300)
+            return new(FindingVerdict.PotentialViolation, "The recorded operation reported success while the resource remained present.",
+                "The recorded acknowledgement did not establish deletion.");
+
+        return new(FindingVerdict.LimitedVerification, "The recorded deletion was inconclusive.",
+            "The independent observation did not establish absence.");
+    }
+
     public static FindingVerdict Analyze(bool expectedAllowed, int statusCode, SnapshotComparison comparison)
     {
         if (expectedAllowed) return FindingVerdict.NoViolationObserved;

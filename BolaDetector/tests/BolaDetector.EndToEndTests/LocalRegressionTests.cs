@@ -18,6 +18,37 @@ public class LocalRegressionTests
     public void RemoveTemporaryWorkspace() => workspace.Delete(recursive: true);
 
     [Test]
+    public async Task Demo_WhenRecordedDeleteAnalysisIsSelected_ReportsScopedAbsenceEvidence()
+    {
+        var first = await RunRecordedDeleteAsync();
+        Assert.That(await RunRecordedDeleteAsync(), Is.EqualTo(first));
+        using var synthetic = JsonDocument.Parse(first);
+        var examples = synthetic.RootElement.EnumerateArray().Select(item => item.GetProperty("Assessment")).ToArray();
+        Assert.That(examples.Select(item => item.GetProperty("Source").GetString()), Is.All.EqualTo("Synthetic"));
+        Assert.That(examples.Select(item => item.GetProperty("Finding").GetProperty("Verdict").GetString()), Is.EqualTo(new[]
+        {
+            "NoViolationObserved", "ConfirmedViolation", "ConfirmedViolation", "PotentialViolation", "NoViolationObserved",
+            "LimitedVerification", "LimitedVerification", "LimitedVerification", "LimitedVerification", "LimitedVerification", "LimitedVerification"
+        }));
+        using var collected = JsonDocument.Parse(await RunRecordedDeleteAsync("--authorized-lifecycle"));
+        var lifecycle = collected.RootElement.EnumerateArray().Last().GetProperty("Assessment");
+        Assert.That(lifecycle.GetProperty("Source").GetString(), Is.EqualTo("AuthorizedInMemoryLifecycle"));
+        Assert.That(lifecycle.GetProperty("BaselineVerified").GetBoolean(), Is.True);
+        Assert.That(lifecycle.GetProperty("ResultingState").GetString(), Is.EqualTo("VerifiedAbsent"));
+        Assert.That(lifecycle.GetProperty("Finding").GetProperty("Verdict").GetString(), Is.EqualTo("NoViolationObserved"));
+        Assert.That(Directory.EnumerateFileSystemEntries(workspace.FullName), Is.Empty);
+    }
+
+    private async Task<string> RunRecordedDeleteAsync(params string[] arguments)
+    {
+        await using var demo = await TestProcess.StartAsync("src", "BolaDetector.Demo", workspace.FullName,
+            ["--recorded-delete-analysis", .. arguments]);
+        Assert.That(await demo.WaitForExitAsync(), Is.Zero, demo.Diagnostics);
+        Assert.That(demo.StandardError, Is.Empty, demo.Diagnostics);
+        return demo.StandardOutput;
+    }
+
+    [Test]
     public async Task Demo_WhenRecordedWriteAnalysisIsSelected_ReportsDeterministicOfflineEvidence()
     {
         var first = await RunRecordedWriteAsync();

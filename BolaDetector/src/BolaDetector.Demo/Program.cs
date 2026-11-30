@@ -22,6 +22,9 @@ try
     if (args.FirstOrDefault() == "--recorded-write-analysis")
         return await RecordedWriteDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
 
+    if (args.FirstOrDefault() == "--recorded-delete-analysis")
+        return await RecordedDeleteDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
+
     // Composition root alone selects concrete file, transport and presentation adapters.
     IDetectionConfigurationLoader loader = new JsonDetectionConfigurationLoader();
     var configuration = await loader.LoadAsync(configPath, cancellation.Token);

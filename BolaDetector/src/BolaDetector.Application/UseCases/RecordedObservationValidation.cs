@@ -1,0 +1,48 @@
+using BolaDetector.Domain;
+
+namespace BolaDetector.Application;
+
+internal static class RecordedObservationValidation
+{
+    internal static WriteEvidenceIssue Window(WriteObservationScope scope, int operationOrder,
+        (WriteObservationScope Scope, int Order)? before, (WriteObservationScope Scope, int Order)? after)
+    {
+        if (before is not { } initial || after is not { } final)
+            return WriteEvidenceIssue.MissingObservation;
+        if (initial.Scope != scope || final.Scope != scope)
+            return WriteEvidenceIssue.ContextMismatch;
+        return Ordered(initial.Order, operationOrder, final.Order);
+    }
+
+    internal static WriteEvidenceIssue Ordered(int before, int operation, int after) =>
+        before <= 0 || before >= operation || operation >= after
+            ? WriteEvidenceIssue.ObservationOrder : WriteEvidenceIssue.None;
+
+    internal static bool? ExpectedAuthorization(IAuthorizationOracle oracle, TestIdentity actor, TestResource resource,
+        AccessRule? rule, string action) =>
+        rule is not null && rule.Action == action && rule.ResourceType == resource.ResourceType &&
+        !string.IsNullOrWhiteSpace(resource.ResourceType) &&
+        resource.OwnerId != Guid.Empty && resource.OrganizationId != Guid.Empty &&
+        actor.Id != Guid.Empty && actor.OrganizationId != Guid.Empty
+            ? oracle.IsAllowed(actor, resource, rule) : null;
+
+    internal static WriteEvidenceIssue Finish(WriteObservationScope scope, bool? allowed,
+        WriteEvidenceIssue issue, bool usable, bool isolated)
+    {
+        if (!allowed.HasValue || scope.ExecutionId == Guid.Empty || string.IsNullOrWhiteSpace(scope.LogicalResource) ||
+            string.IsNullOrWhiteSpace(scope.Resource.Id))
+            return WriteEvidenceIssue.ContextMismatch;
+        if (issue != WriteEvidenceIssue.None)
+            return issue;
+        return !usable ? WriteEvidenceIssue.UnusableState
+            : !isolated ? WriteEvidenceIssue.AttributionUncertain : WriteEvidenceIssue.None;
+    }
+
+    internal static bool MatchesLifecycleScope(RelatedResourceSnapshot snapshot, ResourceIdentity identity, ResourceIdentity? parent,
+        RelatedResourceResult lifecycle) =>
+        snapshot.ExpectedIdentity == identity && snapshot.ExpectedParent == parent &&
+        snapshot.Comparison is not (ResourceComparison.IdentityMismatch or ResourceComparison.RelationshipMismatch) &&
+        (snapshot.Observation.State is not { } state ||
+            (state.Identity == identity && state.Parent == parent && state.Owner == lifecycle.Owner &&
+             state.Organization == lifecycle.Organization));
+}

@@ -10,6 +10,55 @@ namespace BolaDetector.IntegrationTests;
 
 public class RelatedResourceHttpTests
 {
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task RecordedDelete_DistinguishesExplicitAbsenceFromFallbackCleanup(bool explicitDelete)
+    {
+        await using var factory = DocumentCrudTests.CreateFactory(IPAddress.Loopback);
+        using var client = factory.CreateClient();
+        using var observer = DocumentCrudTests.CreateClient(factory, "alice");
+        var executor = new RelatedResourceSequenceExecutor(new LocalHttpRelatedResourceSessions(client));
+        var sequence = explicitDelete ? Sequence with
+        {
+            Steps = [.. Sequence.Steps, new("child", RelatedResourceOperation.Delete), new("child", RelatedResourceOperation.VerifyAbsent)]
+        } : Sequence;
+        var evaluator = new EvaluateRecordedDelete(new AuthorizationOracle());
+        var owner = new ConfiguredIdentity("alice", new TestIdentity(Guid.NewGuid(), Guid.NewGuid(), "member", ""));
+        var rule = new AccessRule("attachment", "delete", true, true);
+        var results = await Task.WhenAll(executor.ExecuteAsync(sequence, CancellationToken.None),
+            executor.ExecuteAsync(sequence, CancellationToken.None));
+
+        foreach (var lifecycle in results)
+        {
+            var deletion = lifecycle.History.Single(item => item.Resource == "child" && item.Operation ==
+                (explicitDelete ? "Delete" : "CleanupDelete"));
+            var result = evaluator.FromLifecycle(lifecycle, "child", deletion.Order, owner, "org-a", rule,
+                DeleteEvidenceSource.AuthorizedHttpLifecycle, isolated: true);
+            Assert.That(result.Scope.ExecutionId, Is.EqualTo(lifecycle.ExecutionId));
+            Assert.That(result.Scope.Resource.Id, Is.EqualTo(lifecycle.Resources[1].Identity!.Id.ToString("N")));
+            Assert.That(result.ExpectedAllowed, Is.True);
+            Assert.That(result.BaselineVerified, Is.EqualTo(explicitDelete));
+            Assert.That(result.ResultingState, Is.EqualTo(explicitDelete ? DeleteResultingState.VerifiedAbsent : DeleteResultingState.Unavailable));
+            Assert.That(result.Finding.Verdict, Is.EqualTo(explicitDelete ? FindingVerdict.NoViolationObserved : FindingVerdict.LimitedVerification));
+            Assert.That(lifecycle.Succeeded, Is.True);
+            await AssertStatusAsync(observer, DocumentPath(lifecycle.Resources[0].Identity!.Id), HttpStatusCode.NotFound);
+            await AssertStatusAsync(observer, AttachmentPath(lifecycle.Resources[1].Identity!.Id), HttpStatusCode.NotFound);
+
+            if (explicitDelete)
+            {
+                var child = lifecycle.Resources[1];
+                var incomplete = lifecycle with { Resources = lifecycle.Resources.SetItem(1, child with { Observations = child.Observations.RemoveAt(child.Observations.Length - 1) }) };
+                var limited = evaluator.FromLifecycle(incomplete, "child", deletion.Order, owner, "org-a", rule,
+                    DeleteEvidenceSource.AuthorizedHttpLifecycle, isolated: true);
+                Assert.That(limited.Issue, Is.EqualTo(WriteEvidenceIssue.MissingObservation));
+                Assert.That(limited.Finding.Verdict, Is.EqualTo(FindingVerdict.LimitedVerification));
+            }
+        }
+
+        Assert.That(results[0].ExecutionId, Is.Not.EqualTo(results[1].ExecutionId));
+        Assert.That(results[0].Resources[1].Identity, Is.Not.EqualTo(results[1].Resources[1].Identity));
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public async Task RecordedWrite_UsesIndependentLifecycleReadsInsteadOfAcknowledgement(bool acknowledgeOnly)
