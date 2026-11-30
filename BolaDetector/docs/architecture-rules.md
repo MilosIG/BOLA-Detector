@@ -62,6 +62,10 @@ rezultat. Infrastructure priprema opaženo vlasništvo iz lokalnog odgovora.
 Oporavak kreiranja koristi eksplicitan aplikacioni port. Registar potvrđuje
 vezu sa namjerom i vlasništvom prije čišćenja.
 [Ugovor oporavka](implementation-v5-2-reliable-creation-and-cleanup.md).
+Sekvence povezanih resursa koriste poseban aplikacioni port za sesiju.
+Engine validira graf prije otvaranja sesije i vodi jedan registar po izvršavanju.
+Infrastructure u autorizovanoj demonstraciji izoluje sadržaj po sesiji.
+[Model veza, opažanja i čišćenja](implementation-v5-3-resource-relationships-and-state-tracking.md).
 
 - Koristi konstruktorsko ubrizgavanje za saradnike. Razrješavanje servisa
   pripada composition root-u. Singleton zahtijeva bezbjednu konkurentnu

@@ -6,6 +6,13 @@ namespace BolaDetector.Infrastructure;
 
 public static class DetectionServiceCollectionExtensions
 {
+    public static IServiceCollection AddRelatedResourceSequences(this IServiceCollection services)
+    {
+        services.AddSingleton<IRelatedResourceSessionFactory, InMemoryRelatedResourceSessions>();
+        services.AddTransient<IRelatedResourceSequenceExecutor, RelatedResourceSequenceExecutor>();
+        return services;
+    }
+
     public static IServiceCollection AddLocalDocumentSequences(this IServiceCollection services)
     {
         services.TryAddSingleton<LocalTargetAddressPolicy>();

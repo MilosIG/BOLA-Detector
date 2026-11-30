@@ -182,6 +182,13 @@ testnom API-ju. OpenAPI importer je sačuvan, ali demo koristi eksplicitne
 operacije iz JSON-a. YAML fajlovi su primjeri budućeg ugovora bez loadera.
 Testni header predstavlja sintetički identitet lokalne aplikacije.
 
+## Autorizovana sekvenca povezanih resursa
+
+Iz direktorija rješenja pokreni `dotnet run --project src/BolaDetector.Demo -c Release -- --related-resource-sequence`.
+Demonstracija u memoriji kreira dokument i prilog, zasebno provjerava vezu i izmjenu stanja,
+zatim uklanja prilog prije dokumenta i potvrđuje odsustvo oba resursa.
+[Model i provjera faze 5.3](docs/implementation-v5-3-resource-relationships-and-state-tracking.md).
+
 ## Ostali dijelovi šablona
 
 Glavni `BolaDetector.Api` ima MySQL/EF Core/Identity osnovu i nije potreban za demo. Za bazu i migracije:

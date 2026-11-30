@@ -18,6 +18,46 @@ public class LocalRegressionTests
     public void RemoveTemporaryWorkspace() => workspace.Delete(recursive: true);
 
     [Test]
+    public async Task Demo_WhenRelatedResourceSequenceIsSelected_VerifiesStateAndRemovesChildBeforeParent()
+    {
+        var first = await RunRelatedResourceSequenceAsync();
+        var second = await RunRelatedResourceSequenceAsync();
+        Assert.That(second.Execution, Is.Not.EqualTo(first.Execution));
+        Assert.That(second.Ids.Intersect(first.Ids), Is.Empty);
+        Assert.That(second.Keys.Intersect(first.Keys), Is.Empty);
+        Assert.That(Directory.EnumerateFileSystemEntries(workspace.FullName), Is.Empty);
+    }
+
+    private async Task<(Guid Execution, Guid[] Ids, Guid[] Keys)> RunRelatedResourceSequenceAsync()
+    {
+        await using var demo = await TestProcess.StartAsync("src", "BolaDetector.Demo", workspace.FullName,
+            ["--related-resource-sequence"]);
+        Assert.That(await demo.WaitForExitAsync(), Is.Zero, demo.Diagnostics);
+        Assert.That(demo.StandardError, Is.Empty, demo.Diagnostics);
+        using var output = JsonDocument.Parse(demo.StandardOutput);
+        var result = output.RootElement;
+        Assert.That(result.GetProperty("Succeeded").GetBoolean(), Is.True);
+        Assert.That(result.GetProperty("HasUnresolvedCleanup").GetBoolean(), Is.False);
+
+        var resources = result.GetProperty("Resources").EnumerateArray().ToArray();
+        var ids = resources.Select(resource => resource.GetProperty("Identity").GetProperty("Id").GetGuid()).ToArray();
+        var keys = resources.Select(resource => resource.GetProperty("CreationKey").GetGuid()).ToArray();
+        Assert.That(ids.Distinct().Count(), Is.EqualTo(2));
+        Assert.That(keys.Distinct().Count(), Is.EqualTo(2));
+        Assert.That(resources.Select(resource => resource.GetProperty("LastConfirmedState").GetProperty("Comparison").GetString()),
+            Is.All.EqualTo("Absent"));
+        var observations = resources[1].GetProperty("Observations").EnumerateArray().ToArray();
+        Assert.That(observations[1].GetProperty("ParentVerified").GetBoolean(), Is.True);
+        Assert.That(observations[1].GetProperty("ExpectedParent").GetProperty("Id").GetGuid(), Is.EqualTo(ids[0]));
+        Assert.That(observations.Select(observation => observation.GetProperty("Comparison").GetString()),
+            Is.EqualTo(new[] { "Initial", "Modified", "Absent" }));
+        var deletes = result.GetProperty("History").EnumerateArray()
+            .Where(entry => entry.GetProperty("Operation").GetString() == "Delete");
+        Assert.That(deletes.Select(entry => entry.GetProperty("Resource").GetString()), Is.EqualTo(new[] { "attachment", "document" }));
+        return (result.GetProperty("ExecutionId").GetGuid(), ids, keys);
+    }
+
+    [Test]
     public async Task Demo_WhenDocumentSequenceIsSelected_ReportsLifecycleAndLeavesNoDocument()
     {
         await using var api = await LocalApiProcess.StartAsync(workspace.FullName, 5081);

@@ -1,0 +1,40 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using BolaDetector.Application;
+using BolaDetector.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace BolaDetector.Demo;
+
+internal static class RelatedResourceDemo
+{
+    public static async Task<int> RunAsync(string[] args, CancellationToken cancellationToken)
+    {
+        if (args.Length != 0)
+            throw new ArgumentException("The related-resource demo accepts no configuration or target.");
+
+        using var services = new ServiceCollection().AddRelatedResourceSequences().BuildServiceProvider();
+        var executor = services.GetRequiredService<IRelatedResourceSequenceExecutor>();
+        const string document = "document";
+        const string attachment = "attachment";
+        var sequence = new RelatedResourceSequence(
+            [new(document, RelatedResourceType.Document), new(attachment, RelatedResourceType.Attachment)],
+            [new(attachment, document, ResourceRelationshipKind.ParentChild)],
+            [
+                new(document, RelatedResourceOperation.Create, 1),
+                new(document, RelatedResourceOperation.Observe),
+                new(attachment, RelatedResourceOperation.Create, 10),
+                new(attachment, RelatedResourceOperation.Observe),
+                new(attachment, RelatedResourceOperation.Update, 20),
+                new(attachment, RelatedResourceOperation.Observe),
+                new(attachment, RelatedResourceOperation.Delete),
+                new(attachment, RelatedResourceOperation.VerifyAbsent),
+                new(document, RelatedResourceOperation.Delete),
+                new(document, RelatedResourceOperation.VerifyAbsent)
+            ]);
+        var result = await executor.ExecuteAsync(sequence, cancellationToken);
+        var options = new JsonSerializerOptions { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
+        Console.WriteLine(JsonSerializer.Serialize(result, options));
+        return result.Cancelled ? 130 : result.Succeeded ? 0 : 1;
+    }
+}

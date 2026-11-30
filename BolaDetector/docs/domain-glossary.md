@@ -38,3 +38,13 @@ dokazi predstavljaju opaženo ponašanje. Klasifikator poredi te dvije strane.
 | Obaveza čišćenja | Status uklanjanja privremenog resursa, uključujući neriješeno kreiranje bez poznatog ID-a | Application, `ResourceCleanupStatus` |
 | Potvrđeno odsustvo | Očekivani 404 iz zasebnog VerifyAbsent koraka | Application, `DocumentLifecycleState.AbsenceVerified` |
 | Korelacija kreiranja | Stabilan ključ namjere, vezan za vlasnika, organizaciju i jedno izvršavanje | `DocumentCreationIntent`, `DocumentResourceRegistry` |
+| Veza resursa (Resource Relationship) | Deklarisana veza između dva logička resursa | Application, `ResourceRelationship` |
+| Roditeljski resurs (Parent Resource) | Dokument čiji se stvarni ID zasebno provjerava u stanju priloga | Application, `ResourceState.Parent` |
+| Zavisni resurs (Dependent Resource) | Izvor veze koji se može kreirati kad je ciljni resurs dostupan | Engine, `RelatedResourcePlan` |
+| Zavisnost resursa (Resource Dependency) | Ograničenje redoslijeda kreiranja i čišćenja. Strukturna veza ujedno predstavlja zavisnost. | Application, `ResourceRelationshipKind` |
+| Opseg identiteta resursa (Resource Identity Scope) | GUID jedinstven među tipovima u sesiji, uz eksplicitni tip u adresi resursa | Application, `ResourceIdentity` |
+| Opažanje stanja (State Observation) | Nezavisno čitanje prisutnosti, odsustva ili nedostupnosti | Application, `ResourceObservation` |
+| Snimak stanja (State Snapshot) | Nepromjenljiv zapis redoslijeda, očekivanja, opažanja i poređenja | Application, `RelatedResourceSnapshot` |
+| Dokaz veze (Relationship Evidence) | Opaženi identitet roditelja, zasebno upoređen s očekivanim | Application, `RelatedResourceSnapshot.ParentVerified` |
+| Čišćenje prema zavisnostima (Dependency-Aware Cleanup) | Uklanjanje zavisnih resursa uz potvrdu odsustva prije roditelja | Engine, `RelatedResourceCleanup` |
+| Blokirano čišćenje (Blocked Cleanup) | Neriješeno stanje zavisnog resursa sprečava brisanje resursa od kojeg zavisi | Engine, događaj `BlockedByDependent` |
