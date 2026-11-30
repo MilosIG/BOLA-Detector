@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using BolaDetector.Application;
+using BolaDetector.Domain;
 using BolaDetector.Engine;
 using BolaDetector.Infrastructure;
 using NUnit.Framework;
@@ -9,6 +10,53 @@ namespace BolaDetector.IntegrationTests;
 
 public class RelatedResourceHttpTests
 {
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task RecordedWrite_UsesIndependentLifecycleReadsInsteadOfAcknowledgement(bool acknowledgeOnly)
+    {
+        await using var factory = DocumentCrudTests.CreateFactory(IPAddress.Loopback);
+        using var client = new HttpClient(new AcknowledgeAttachmentUpdate(acknowledgeOnly)
+        {
+            InnerHandler = factory.Server.CreateHandler()
+        });
+        using var observer = DocumentCrudTests.CreateClient(factory, "alice");
+        var executor = new RelatedResourceSequenceExecutor(new LocalHttpRelatedResourceSessions(client));
+        var assessor = new EvaluateRecordedWrite(new AuthorizationOracle(), new JsonRecordedWriteEvidencePreparer());
+        var owner = new ConfiguredIdentity("alice", new TestIdentity(Guid.NewGuid(), Guid.NewGuid(), "member", ""));
+        var rule = new AccessRule("attachment", "write", true, true);
+        var results = await Task.WhenAll(executor.ExecuteAsync(Sequence, CancellationToken.None),
+            executor.ExecuteAsync(Sequence, CancellationToken.None));
+
+        foreach (var lifecycle in results)
+        {
+            var update = lifecycle.History.Single(entry => entry.Operation == "Update");
+            var result = assessor.FromLifecycle(lifecycle, "child", update.Order, owner, "org-a", rule, 20, isolated: true);
+            Assert.That(result.Source, Is.EqualTo(WriteEvidenceSource.AuthorizedLifecycle));
+            Assert.That(result.Scope.ExecutionId, Is.EqualTo(lifecycle.ExecutionId));
+            Assert.That(result.Scope.ParentId, Is.EqualTo(lifecycle.Resources[0].Identity!.Id.ToString("N")));
+            Assert.That(result.Scope.Resource.Id, Is.EqualTo(lifecycle.Resources[1].Identity!.Id.ToString("N")));
+            Assert.That(result.ExpectedAllowed, Is.True);
+            Assert.That(result.LifecycleOutcome, Is.EqualTo("Acknowledged"));
+            Assert.That(result.StatusCode, Is.Null);
+            Assert.That(result.StateEvidence, Is.EqualTo(acknowledgeOnly ? RecordedWriteEvidence.Unchanged : RecordedWriteEvidence.IntendedChange));
+            Assert.That(result.Finding.Verdict, Is.EqualTo(acknowledgeOnly ? FindingVerdict.LimitedVerification : FindingVerdict.NoViolationObserved));
+            Assert.That(lifecycle.HasUnresolvedCleanup, Is.False);
+            await AssertStatusAsync(observer, DocumentPath(lifecycle.Resources[0].Identity!.Id), HttpStatusCode.NotFound);
+            await AssertStatusAsync(observer, AttachmentPath(lifecycle.Resources[1].Identity!.Id), HttpStatusCode.NotFound);
+
+            var foreignOwner = assessor.FromLifecycle(lifecycle, "child", update.Order, owner with { Name = "other" },
+                "org-a", rule, 20, isolated: true);
+            Assert.That(foreignOwner.Issue, Is.EqualTo(WriteEvidenceIssue.ContextMismatch));
+            Assert.That(foreignOwner.Finding.Verdict, Is.EqualTo(FindingVerdict.LimitedVerification));
+            var child = lifecycle.Resources[1];
+            var missing = lifecycle with { Resources = lifecycle.Resources.SetItem(1, child with { Observations = [] }) };
+            var incomplete = assessor.FromLifecycle(missing, "child", update.Order, owner, "org-a", rule, 20, isolated: true);
+            Assert.That(incomplete.Issue, Is.EqualTo(WriteEvidenceIssue.MissingObservation));
+            Assert.That(incomplete.Finding.Verdict, Is.EqualTo(FindingVerdict.LimitedVerification));
+        }
+        Assert.That(results[0].ExecutionId, Is.Not.EqualTo(results[1].ExecutionId));
+    }
+
     private static readonly RelatedResourceSequence Sequence = new(
         [new("parent", RelatedResourceType.Document), new("child", RelatedResourceType.Attachment)],
         [new("child", "parent", ResourceRelationshipKind.ParentChild)],
@@ -126,6 +174,14 @@ public class RelatedResourceHttpTests
     {
         using var response = await observer.GetAsync(path);
         Assert.That(response.StatusCode, Is.EqualTo(status));
+    }
+
+    private sealed class AcknowledgeAttachmentUpdate(bool acknowledgeOnly) : DelegatingHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            acknowledgeOnly && request.Method == HttpMethod.Put
+                ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent))
+                : base.SendAsync(request, cancellationToken);
     }
 
     private sealed class DropAttachmentResponse(bool recover) : DelegatingHandler

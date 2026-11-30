@@ -50,3 +50,5 @@ dokazi predstavljaju opaženo ponašanje. Klasifikator poredi te dvije strane.
 | Blokirano čišćenje (Blocked Cleanup) | Neriješeno stanje zavisnog resursa sprečava brisanje resursa od kojeg zavisi | Engine, događaj `BlockedByDependent` |
 | Prilog (Attachment) | Sintetički resurs s vlastitim ID-em, vlasništvom, obaveznim roditeljskim dokumentom i cjelobrojnim stanjem | Testni API, `TestAttachment` |
 | Zapis nakon brisanja (Correlation Tombstone) | Sačuvana namjera kreiranja i originalni ID koji sprečavaju ponovno kreiranje istim ključem | Testni API, `AttachmentCreation` |
+| Opseg opažanja izmjene | Izvršavanje, logički i stvarni resurs, vlasništvo, organizacija i roditelj koji povezuju oba opažanja | Application, `WriteObservationScope` |
+| Pripisivanje izmjene operaciji | Veza između uređene sekvence opažanja i posmatrane operacije uz potvrđen izolovan interval | Application, `RecordedWriteOperation.Isolated` |

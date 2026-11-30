@@ -18,6 +18,36 @@ public class LocalRegressionTests
     public void RemoveTemporaryWorkspace() => workspace.Delete(recursive: true);
 
     [Test]
+    public async Task Demo_WhenRecordedWriteAnalysisIsSelected_ReportsDeterministicOfflineEvidence()
+    {
+        var first = await RunRecordedWriteAsync();
+        var second = await RunRecordedWriteAsync();
+        Assert.That(first, Is.EqualTo(second));
+        using var synthetic = JsonDocument.Parse(first);
+        var fixtures = synthetic.RootElement.EnumerateArray().ToArray();
+        Assert.That(fixtures.Select(item => item.GetProperty("Assessment").GetProperty("Source").GetString()),
+            Is.All.EqualTo("Synthetic"));
+        Assert.That(fixtures.Select(item => item.GetProperty("Assessment").GetProperty("Finding").GetProperty("Verdict").GetString()),
+            Is.EqualTo(new[] { "NoViolationObserved", "ConfirmedViolation", "LimitedVerification",
+                "LimitedVerification", "NoViolationObserved", "PotentialViolation" }));
+        using var collected = JsonDocument.Parse(await RunRecordedWriteAsync("--authorized-lifecycle"));
+        var authorized = collected.RootElement.EnumerateArray().Last().GetProperty("Assessment");
+        Assert.That(authorized.GetProperty("Source").GetString(), Is.EqualTo("AuthorizedLifecycle"));
+        Assert.That(authorized.GetProperty("StateEvidence").GetString(), Is.EqualTo("IntendedChange"));
+        Assert.That(authorized.GetProperty("Finding").GetProperty("Verdict").GetString(), Is.EqualTo("NoViolationObserved"));
+        Assert.That(Directory.EnumerateFileSystemEntries(workspace.FullName), Is.Empty);
+    }
+
+    private async Task<string> RunRecordedWriteAsync(params string[] arguments)
+    {
+        await using var demo = await TestProcess.StartAsync("src", "BolaDetector.Demo", workspace.FullName,
+            ["--recorded-write-analysis", .. arguments]);
+        Assert.That(await demo.WaitForExitAsync(), Is.Zero, demo.Diagnostics);
+        Assert.That(demo.StandardError, Is.Empty, demo.Diagnostics);
+        return demo.StandardOutput;
+    }
+
+    [Test]
     public async Task Demo_WhenRelatedResourceSequenceIsSelected_VerifiesStateAndRemovesChildBeforeParent()
     {
         var first = await RunRelatedResourceSequenceAsync();

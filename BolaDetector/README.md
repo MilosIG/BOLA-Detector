@@ -199,6 +199,12 @@ dotnet run --project src/BolaDetector.Demo -c Release -- --related-resource-http
 HTTP demonstracija koristi sintetički identitet Alice i isti redoslijed koraka kao memorijska demonstracija.
 [HTTP ugovori i provjera faze 5.4](docs/implementation-v5-4-related-resource-http-integration.md).
 
+## Analiza zabilježenih izmjena
+
+Pokreni `dotnet run --project src/BolaDetector.Demo -c Release -- --recorded-write-analysis`
+za sintetičke primjere. Dodaj `--authorized-lifecycle` za analizu opažanja iz autorizovane
+memorijske sekvence. [Klasifikacija dokaza i provjera faze 6.1](docs/implementation-v6-1-write-evidence-analysis.md).
+
 ## Ostali dijelovi šablona
 
 Glavni `BolaDetector.Api` ima MySQL/EF Core/Identity osnovu i nije potreban za demo. Za bazu i migracije:

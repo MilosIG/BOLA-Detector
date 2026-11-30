@@ -20,9 +20,17 @@ internal static class RelatedResourceDemo
             registrations.AddRelatedResourceSequences();
         using var services = registrations.BuildServiceProvider();
         var executor = services.GetRequiredService<IRelatedResourceSequenceExecutor>();
+        var result = await executor.ExecuteAsync(CreateSequence(), cancellationToken);
+        var options = new JsonSerializerOptions { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
+        Console.WriteLine(JsonSerializer.Serialize(result, options));
+        return result.Cancelled ? 130 : result.Succeeded ? 0 : 1;
+    }
+
+    internal static RelatedResourceSequence CreateSequence()
+    {
         const string document = "document";
         const string attachment = "attachment";
-        var sequence = new RelatedResourceSequence(
+        return new RelatedResourceSequence(
             [new(document, RelatedResourceType.Document), new(attachment, RelatedResourceType.Attachment)],
             [new(attachment, document, ResourceRelationshipKind.ParentChild)],
             [
@@ -37,9 +45,5 @@ internal static class RelatedResourceDemo
                 new(document, RelatedResourceOperation.Delete),
                 new(document, RelatedResourceOperation.VerifyAbsent)
             ]);
-        var result = await executor.ExecuteAsync(sequence, cancellationToken);
-        var options = new JsonSerializerOptions { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
-        Console.WriteLine(JsonSerializer.Serialize(result, options));
-        return result.Cancelled ? 130 : result.Succeeded ? 0 : 1;
     }
 }

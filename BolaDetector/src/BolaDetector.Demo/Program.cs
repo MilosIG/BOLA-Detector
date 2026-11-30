@@ -19,6 +19,9 @@ try
     if (args.FirstOrDefault() == "--related-resource-http-sequence")
         return await RelatedResourceDemo.RunAsync(args.Skip(1).ToArray(), useHttp: true, cancellation.Token);
 
+    if (args.FirstOrDefault() == "--recorded-write-analysis")
+        return await RecordedWriteDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
+
     // Composition root alone selects concrete file, transport and presentation adapters.
     IDetectionConfigurationLoader loader = new JsonDetectionConfigurationLoader();
     var configuration = await loader.LoadAsync(configPath, cancellation.Token);
