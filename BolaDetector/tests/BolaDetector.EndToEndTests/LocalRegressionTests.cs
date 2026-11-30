@@ -18,6 +18,41 @@ public class LocalRegressionTests
     public void RemoveTemporaryWorkspace() => workspace.Delete(recursive: true);
 
     [Test]
+    public async Task Demo_WhenUnifiedDetectionAnalysisIsSelected_ReportsMixedProvenanceAndCounts()
+    {
+        var first = await RunUnifiedAnalysisAsync();
+        Assert.That(await RunUnifiedAnalysisAsync(), Is.EqualTo(first));
+        using var synthetic = JsonDocument.Parse(first);
+        Assert.That(synthetic.RootElement.GetProperty("Total").GetInt32(), Is.EqualTo(8));
+        using var combined = JsonDocument.Parse(await RunUnifiedAnalysisAsync("--authorized-lifecycle"));
+        var report = combined.RootElement;
+        var assessments = report.GetProperty("Assessments").EnumerateArray().ToArray();
+        Assert.That(report.GetProperty("Total").GetInt32(), Is.EqualTo(10));
+        Assert.That(report.GetProperty("Counts").EnumerateArray().Sum(item => item.GetProperty("Count").GetInt32()), Is.EqualTo(10));
+        Assert.That(assessments.Select(item => item.GetProperty("Operation").GetString()).Distinct(),
+            Is.EqualTo(new[] { "Read", "Write", "Delete" }));
+        Assert.That(assessments.Take(8).Select(item => item.GetProperty("Source").GetString()), Is.All.EqualTo("Synthetic"));
+        Assert.That(assessments.Skip(8).Select(item => item.GetProperty("Source").GetString()), Is.All.EqualTo("AuthorizedInMemoryLifecycle"));
+        Assert.That(assessments.Select(item => item.GetProperty("Finding").GetProperty("Verdict").GetString()), Is.EqualTo(new[]
+        {
+            "NoViolationObserved", "NoViolationObserved", "ConfirmedViolation", "LimitedVerification",
+            "NoViolationObserved", "ConfirmedViolation", "PotentialViolation", "LimitedVerification",
+            "NoViolationObserved", "NoViolationObserved"
+        }));
+        Assert.That(report.GetProperty("Limitation").GetString(), Does.Contain("Synthetic"));
+        Assert.That(Directory.EnumerateFileSystemEntries(workspace.FullName), Is.Empty);
+    }
+
+    private async Task<string> RunUnifiedAnalysisAsync(params string[] arguments)
+    {
+        await using var demo = await TestProcess.StartAsync("src", "BolaDetector.Demo", workspace.FullName,
+            ["--unified-detection-analysis", .. arguments]);
+        Assert.That(await demo.WaitForExitAsync(), Is.Zero, demo.Diagnostics);
+        Assert.That(demo.StandardError, Is.Empty, demo.Diagnostics);
+        return demo.StandardOutput;
+    }
+
+    [Test]
     public async Task Demo_WhenRecordedDeleteAnalysisIsSelected_ReportsScopedAbsenceEvidence()
     {
         var first = await RunRecordedDeleteAsync();

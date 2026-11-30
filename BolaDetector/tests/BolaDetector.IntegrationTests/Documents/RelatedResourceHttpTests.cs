@@ -4,12 +4,43 @@ using BolaDetector.Application;
 using BolaDetector.Domain;
 using BolaDetector.Engine;
 using BolaDetector.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 
 namespace BolaDetector.IntegrationTests;
 
 public class RelatedResourceHttpTests
 {
+    [Test]
+    public async Task UnifiedAnalysis_ResolvesThroughDiAndSeparatesObservedHttpWriteFromFallbackCleanup()
+    {
+        await using var factory = DocumentCrudTests.CreateFactory(IPAddress.Loopback);
+        using var client = factory.CreateClient();
+        using var provider = new ServiceCollection().AddUnifiedDetectionAnalysis().BuildServiceProvider();
+        var workflow = provider.GetRequiredService<RunUnifiedDetectionAnalysis>();
+        var executor = new RelatedResourceSequenceExecutor(new LocalHttpRelatedResourceSessions(client));
+        var lifecycle = await executor.ExecuteAsync(Sequence, CancellationToken.None);
+        var owner = new ConfiguredIdentity("alice", new TestIdentity(Guid.NewGuid(), Guid.NewGuid(), "member", ""));
+        var update = lifecycle.History.Single(item => item.Resource == "child" && item.Operation == "Update");
+        var cleanup = lifecycle.History.Single(item => item.Resource == "child" && item.Operation == "CleanupDelete");
+        var report = workflow.Execute("http",
+        [
+            new LifecycleWriteAssessmentInput("write", lifecycle, "child", update.Order, owner, "org-a",
+                new("attachment", "write", true, true), 20, LifecycleObservationOrigin.Http, true),
+            new LifecycleDeleteAssessmentInput("delete", lifecycle, "child", cleanup.Order, owner, "org-a",
+                new("attachment", "delete", true, true), LifecycleObservationOrigin.Http, true)
+        ]);
+
+        Assert.That(report.Assessments.Select(item => item.Source), Is.All.EqualTo(AssessmentSource.AuthorizedHttpLifecycle));
+        Assert.That(report.Assessments.Select(item => item.ExecutionId), Is.All.EqualTo(lifecycle.ExecutionId));
+        Assert.That(report.Assessments.Select(item => item.HasUnresolvedCleanup), Is.All.EqualTo(false));
+        Assert.That(report.Assessments[0].Write!.StateEvidence, Is.EqualTo(RecordedWriteEvidence.IntendedChange));
+        Assert.That(report.Assessments[0].Finding.Verdict, Is.EqualTo(FindingVerdict.NoViolationObserved));
+        Assert.That(report.Assessments[1].Finding.Verdict, Is.EqualTo(FindingVerdict.LimitedVerification));
+        Assert.That(report.Assessments[1].Delete!.ResultingState, Is.EqualTo(DeleteResultingState.Unavailable));
+        Assert.That(report.Assessments[0].Scope, Is.EqualTo(report.Assessments[1].Scope));
+    }
+
     [TestCase(true)]
     [TestCase(false)]
     public async Task RecordedDelete_DistinguishesExplicitAbsenceFromFallbackCleanup(bool explicitDelete)

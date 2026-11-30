@@ -6,6 +6,14 @@ namespace BolaDetector.Infrastructure;
 
 public static class DetectionServiceCollectionExtensions
 {
+    public static IServiceCollection AddUnifiedDetectionAnalysis(this IServiceCollection services)
+    {
+        services.AddRecordedWriteAnalysis();
+        services.AddRecordedDeleteAnalysis();
+        services.AddTransient<RunUnifiedDetectionAnalysis>();
+        return services;
+    }
+
     public static IServiceCollection AddRecordedDeleteAnalysis(this IServiceCollection services)
     {
         services.TryAddSingleton<IAuthorizationOracle, AuthorizationOracle>();

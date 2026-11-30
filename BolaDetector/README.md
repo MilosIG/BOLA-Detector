@@ -211,6 +211,13 @@ Pokreni `dotnet run --project src/BolaDetector.Demo -c Release -- --recorded-del
 za sintetičke primjere. Opcija `--authorized-lifecycle` dodaje opažanja autorizovane
 memorijske sekvence. [Klasifikacija i provjera faze 6.2](docs/implementation-v6-2-delete-evidence-analysis.md).
 
+## Objedinjeni izvještaj o dokazima
+
+Pokreni `dotnet run --project src/BolaDetector.Demo -c Release -- --unified-detection-analysis`
+za zajednički izvještaj sa sintetičkim Read, Write i Delete dokazima.
+Opcija `--authorized-lifecycle` dodaje opažanja iz autorizovane memorijske sekvence.
+[Arhitektura i provjera faze 6.3](docs/implementation-v6-3-detection-engine-integration.md).
+
 ## Ostali dijelovi šablona
 
 Glavni `BolaDetector.Api` ima MySQL/EF Core/Identity osnovu i nije potreban za demo. Za bazu i migracije:
