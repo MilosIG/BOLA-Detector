@@ -6,6 +6,14 @@ namespace BolaDetector.Infrastructure;
 
 public static class DetectionServiceCollectionExtensions
 {
+    public static IServiceCollection AddOpenApiInspection(this IServiceCollection services)
+    {
+        services.TryAddSingleton<OpenApiImporter>();
+        services.TryAddSingleton<IOpenApiImporter>(provider => provider.GetRequiredService<OpenApiImporter>());
+        services.TryAddSingleton<IOpenApiInspector>(provider => provider.GetRequiredService<OpenApiImporter>());
+        return services;
+    }
+
     public static IServiceCollection AddDetectionEvaluation(this IServiceCollection services)
     {
         services.AddUnifiedDetectionAnalysis();
@@ -72,7 +80,7 @@ public static class DetectionServiceCollectionExtensions
         services.AddSingleton<LocalTargetAddressPolicy>();
         services.AddSingleton<ITestCredentialProvider, EnvironmentTestCredentialProvider>();
         services.AddSingleton<IReadEvidenceVerifier, JsonReadEvidenceVerifier>();
-        services.AddSingleton<IOpenApiImporter, OpenApiImporter>();
+        services.AddOpenApiInspection();
         services.AddSingleton<IDetectionConfigurationLoader, JsonDetectionConfigurationLoader>();
         services.AddSingleton<IDetectionReportWriter, JsonDetectionReportWriter>();
         services.AddHttpClient<IScenarioRequestExecutor, HttpScenarioRequestExecutor>(client => client.Timeout = Timeout.InfiniteTimeSpan)

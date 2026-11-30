@@ -3,7 +3,7 @@ using BolaDetector.Domain;
 using Microsoft.OpenApi.Readers;
 namespace BolaDetector.Infrastructure;
 
-public sealed class OpenApiImporter : IOpenApiImporter
+public sealed partial class OpenApiImporter : IOpenApiImporter, IOpenApiInspector
 {
     public IReadOnlyList<ApiOperation> Parse(string document)
     {

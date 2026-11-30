@@ -10,6 +10,9 @@ using var cancellation = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cancellation.Cancel(); };
 try
 {
+    if (args.FirstOrDefault() == "--inspect-openapi")
+        return await OpenApiInspectionDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
+
     if (args.FirstOrDefault() == "--document-sequence")
         return await DocumentSequenceDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
 

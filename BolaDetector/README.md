@@ -226,6 +226,16 @@ dodaje memorijska opažanja. Opcija `--authorized-http-lifecycle` dodaje i HTTP 
 i zahtijeva kontrolisani lokalni API na portu 5081.
 [Metodologija i rezultati faze 6.4](docs/implementation-v6-4-validation-and-evaluation.md).
 
+## Pregled OpenAPI specifikacije
+
+```powershell
+dotnet run --project src/BolaDetector.Demo -c Release -- --inspect-openapi configs/openapi-example.json
+dotnet run --project src/BolaDetector.Demo -c Release -- --inspect-openapi configs/openapi-example.yaml
+```
+
+Pregled učitava lokalnu OpenAPI 3.0.x specifikaciju i prikazuje metapodatke i dijagnostiku.
+[Ugovor pregleda i rezultati faze 7.1](docs/implementation-v7-1-openapi-specification-parsing.md).
+
 ## Ostali dijelovi šablona
 
 Glavni `BolaDetector.Api` ima MySQL/EF Core/Identity osnovu i nije potreban za demo. Za bazu i migracije:

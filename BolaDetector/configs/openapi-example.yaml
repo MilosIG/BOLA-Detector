@@ -1,0 +1,122 @@
+"openapi": "3.0.3"
+"info":
+  "title": "Documents and attachments"
+  "version": "1.0"
+"servers":
+  -
+    "url": "https://api.example.invalid/v1"
+"security":
+  -
+    "bearer": []
+  -
+    "apiKey": []
+"paths":
+  "/documents/{documentId}":
+    "parameters":
+      -
+        "$ref": "#/components/parameters/DocumentId"
+      -
+        "name": "limit"
+        "in": "query"
+        "schema":
+          "type": "integer"
+          "format": "int32"
+    "get":
+      "operationId": "readDocument"
+      "summary": "Read a document"
+      "parameters":
+        -
+          "name": "limit"
+          "in": "query"
+          "schema":
+            "type": "integer"
+            "format": "int64"
+      "responses":
+        "200":
+          "$ref": "#/components/responses/DocumentResult"
+        "default":
+          "description": "Unknown outcome"
+    "head":
+      "security": []
+      "responses":
+        "204":
+          "description": "No content"
+  "/documents/{documentId}/attachments":
+    "parameters":
+      -
+        "$ref": "#/components/parameters/DocumentId"
+    "post":
+      "operationId": "addAttachment"
+      "security":
+        - {}
+        -
+          "oauth":
+            - "attachments:write"
+      "requestBody":
+        "$ref": "#/components/requestBodies/AttachmentBody"
+      "responses":
+        "201":
+          "description": "Attachment created"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Attachment"
+"components":
+  "schemas":
+    "Document":
+      "type": "object"
+      "required":
+        - "id"
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "previous":
+          "$ref": "#/components/schemas/Document"
+    "Attachment":
+      "type": "object"
+      "properties":
+        "value":
+          "type": "integer"
+          "format": "int32"
+  "parameters":
+    "DocumentId":
+      "name": "documentId"
+      "in": "path"
+      "required": true
+      "schema":
+        "type": "string"
+        "format": "uuid"
+  "requestBodies":
+    "AttachmentBody":
+      "required": true
+      "content":
+        "application/json":
+          "schema":
+            "$ref": "#/components/schemas/Attachment"
+  "responses":
+    "DocumentResult":
+      "description": "A document"
+      "content":
+        "application/json":
+          "schema":
+            "$ref": "#/components/schemas/Document"
+  "securitySchemes":
+    "bearer":
+      "type": "http"
+      "scheme": "bearer"
+      "bearerFormat": "JWT"
+    "apiKey":
+      "type": "apiKey"
+      "name": "X-Example-Key"
+      "in": "header"
+    "oauth":
+      "type": "oauth2"
+      "flows":
+        "clientCredentials":
+          "tokenUrl": "https://auth.example.invalid/token"
+          "scopes":
+            "attachments:write": "Manage attachments"
+    "oidc":
+      "type": "openIdConnect"
+      "openIdConnectUrl": "https://auth.example.invalid/.well-known/openid-configuration"

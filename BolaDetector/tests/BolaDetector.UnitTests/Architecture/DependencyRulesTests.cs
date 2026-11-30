@@ -21,6 +21,7 @@ public class DependencyRulesTests
             name.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal) ||
             name.StartsWith("Microsoft.Extensions", StringComparison.Ordinal) ||
             name.StartsWith("Microsoft.OpenApi", StringComparison.Ordinal) ||
+            name == "SharpYaml" ||
             name.StartsWith("Pomelo.EntityFrameworkCore", StringComparison.Ordinal)));
     }
 

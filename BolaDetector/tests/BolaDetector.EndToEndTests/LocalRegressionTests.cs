@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -16,6 +17,43 @@ public class LocalRegressionTests
 
     [TearDown]
     public void RemoveTemporaryWorkspace() => workspace.Delete(recursive: true);
+
+    [Test]
+    public async Task Demo_WhenOpenApiInspectionIsSelected_ReportsResultsWithoutContactingTheServer()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var localAddress = $"http://127.0.0.1:{port}";
+        var path = Path.Combine(workspace.FullName, "specification.json");
+        var specification = """
+            {"openapi":"3.0.3","info":{"title":"Process fixture","version":"1"},"servers":[{"url":"SERVER"}],
+            "paths":{"/health":{"get":{"responses":{"200":{"description":"OK"}}}}}}
+            """.Replace("SERVER", localAddress, StringComparison.Ordinal);
+        await File.WriteAllTextAsync(path, specification);
+
+        using (var report = await InspectAsync(path, 0))
+        {
+            Assert.That(report.RootElement.GetProperty("Succeeded").GetBoolean(), Is.True);
+            Assert.That(report.RootElement.GetProperty("Specification").GetProperty("Servers")[0].GetString(), Is.EqualTo(localAddress));
+        }
+
+        await File.WriteAllTextAsync(path, specification.Replace("\"description\":\"OK\"",
+            $"\"$ref\":\"{localAddress}/external.json\"", StringComparison.Ordinal));
+        using var failure = await InspectAsync(path, 1);
+        Assert.That(failure.RootElement.GetProperty("Succeeded").GetBoolean(), Is.False);
+        Assert.That(failure.RootElement.GetProperty("Diagnostics")[0].GetProperty("Code").GetString(), Is.EqualTo("OA_EXTERNAL_REFERENCE"));
+        Assert.That(listener.Pending(), Is.False);
+    }
+
+    private async Task<JsonDocument> InspectAsync(string path, int exitCode)
+    {
+        await using var demo = await TestProcess.StartAsync("src", "BolaDetector.Demo", workspace.FullName,
+            ["--inspect-openapi", path]);
+        Assert.That(await demo.WaitForExitAsync(), Is.EqualTo(exitCode), demo.Diagnostics);
+        Assert.That(demo.StandardError, Is.Empty, demo.Diagnostics);
+        return JsonDocument.Parse(demo.StandardOutput);
+    }
 
     [Test]
     public async Task Demo_WhenEvaluationIsSelected_ReportsDeterministicSyntheticAndAuthorizedMetrics()
