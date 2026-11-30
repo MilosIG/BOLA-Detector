@@ -76,10 +76,39 @@ public class LocalRegressionTests
         Assert.That(listener.Pending(), Is.False);
     }
 
-    private async Task<JsonDocument> InspectAsync(string path, int exitCode, string command = "--inspect-openapi")
+    [Test]
+    public async Task Demo_WhenOpenApiMappingIsSelected_ReportsExclusionsAndDoesNotContactDeclaredServers()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var directory = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "BolaDetector.sln")))
+            directory = directory.Parent;
+        var configs = Path.Combine(directory!.FullName, "configs");
+        var path = Path.Combine(workspace.FullName, "specification.json");
+        var fixture = await File.ReadAllTextAsync(Path.Combine(configs, "openapi-example.json"));
+        await File.WriteAllTextAsync(path, fixture.Replace("https://api.example.invalid/v1",
+            $"http://127.0.0.1:{port}", StringComparison.Ordinal));
+
+        using var mapped = await InspectAsync(path, 0, "--map-openapi", Path.Combine(configs, "openapi-example-mapping.json"));
+        var report = mapped.RootElement;
+        Assert.That(report.GetProperty("Outcome").GetString(), Is.EqualTo("Valid"));
+        Assert.That(report.GetProperty("Operations").EnumerateArray().Count(item => item.GetProperty("Excluded").GetBoolean()), Is.EqualTo(2));
+        Assert.That(report.GetProperty("EligibleForScenarioGeneration").GetBoolean(), Is.True);
+        var invalidPath = Path.Combine(workspace.FullName, "invalid-mapping.json");
+        await File.WriteAllTextAsync(invalidPath, """{"version":999}""");
+        using var invalid = await InspectAsync(path, 1, "--map-openapi", invalidPath);
+        Assert.That(invalid.RootElement.GetProperty("EligibleForScenarioGeneration").GetBoolean(), Is.False);
+        Assert.That(invalid.RootElement.GetProperty("Diagnostics")[0].GetProperty("Code").GetString(), Is.EqualTo("OM_VERSION"));
+        Assert.That(listener.Pending(), Is.False);
+    }
+
+    private async Task<JsonDocument> InspectAsync(string path, int exitCode, string command = "--inspect-openapi",
+        params string[] additionalArguments)
     {
         await using var demo = await TestProcess.StartAsync("src", "BolaDetector.Demo", workspace.FullName,
-            [command, path]);
+            [command, path, .. additionalArguments]);
         Assert.That(await demo.WaitForExitAsync(), Is.EqualTo(exitCode), demo.Diagnostics);
         Assert.That(demo.StandardError, Is.Empty, demo.Diagnostics);
         return JsonDocument.Parse(demo.StandardOutput);

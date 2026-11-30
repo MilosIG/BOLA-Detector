@@ -36,6 +36,11 @@ public sealed class JsonDetectionConfigurationLoader : IDetectionConfigurationLo
     {
         var text = await File.ReadAllTextAsync(path, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
+        return ParseConfiguration(text);
+    }
+
+    internal static DetectionConfiguration ParseConfiguration(string text)
+    {
         if (string.IsNullOrWhiteSpace(text))
             throw Invalid("CFG_EMPTY_FILE", "$", "The configuration file is empty.");
 

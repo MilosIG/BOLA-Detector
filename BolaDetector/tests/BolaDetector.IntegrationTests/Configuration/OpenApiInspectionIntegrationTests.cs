@@ -9,6 +9,53 @@ namespace BolaDetector.IntegrationTests;
 public class OpenApiInspectionIntegrationTests
 {
     [Test]
+    public async Task MappingRegistration_ComposesInspectionDiscoveryAndValidatedLocalConfiguration()
+    {
+        using var provider = new ServiceCollection().AddOpenApiAuthorizationMapping().BuildServiceProvider();
+        var inspector = provider.GetRequiredService<IOpenApiInspector>();
+        var discovery = provider.GetRequiredService<DiscoverOpenApi>();
+        var loader = provider.GetRequiredService<IOpenApiMappingLoader>();
+        var mapper = provider.GetRequiredService<MapOpenApiAuthorization>();
+        var directory = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "BolaDetector.sln")))
+            directory = directory.Parent;
+        var configs = Path.Combine(directory!.FullName, "configs");
+        var token = CancellationToken.None;
+        var (mapping, model) = await loader.LoadAsync(Path.Combine(configs, "openapi-example-mapping.json"), token);
+
+        var json = mapper.Execute(discovery.Execute(await inspector.InspectFileAsync(Path.Combine(configs, "openapi-example.json"))), mapping, model);
+        var yaml = mapper.Execute(discovery.Execute(await inspector.InspectFileAsync(Path.Combine(configs, "openapi-example.yaml"))), mapping, model);
+        var invalid = mapper.Execute(discovery.Execute(inspector.Inspect(
+            """{"openapi":"3.1.0","info":{"title":"Fixture","version":"1"},"paths":{}}""", OpenApiDocumentFormat.Json)), mapping, model);
+
+        Assert.That(json.Succeeded, Is.True);
+        Assert.That(json.Operations.Count(item => item.EligibleForScenarioGeneration), Is.EqualTo(1));
+        Assert.That(JsonSerializer.Serialize(yaml), Is.EqualTo(JsonSerializer.Serialize(json)));
+        Assert.That(JsonSerializer.Serialize(json), Does.Not.Contain("credentialReference").And.Not.Contain("env:"));
+        Assert.That(invalid.Diagnostics.Select(item => item.Code), Does.Contain("OA_VERSION").And.Contain("OM_DISCOVERY"));
+    }
+
+    [Test]
+    public async Task MappingLoader_RejectsDuplicatePropertiesAndUnsafeModelReferences()
+    {
+        var loader = new JsonOpenApiMappingLoader();
+        var file = Path.Combine(Path.GetTempPath(), "bola-map-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            await File.WriteAllTextAsync(file, """{"version":1,"VERSION":1,"authorizationModel":"model.json"}""");
+            var duplicate = Assert.ThrowsAsync<ConfigurationValidationException>(() => loader.LoadAsync(file, CancellationToken.None));
+            Assert.That(duplicate!.Errors.Single().Code, Is.EqualTo("OM_DUPLICATE_PROPERTY"));
+            await File.WriteAllTextAsync(file, """{"version":1,"authorizationModel":"../private.json"}""");
+            var traversal = Assert.ThrowsAsync<ConfigurationValidationException>(() => loader.LoadAsync(file, CancellationToken.None));
+            Assert.That(traversal!.Errors.Single().Code, Is.EqualTo("OM_MODEL_PATH"));
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Test]
     public async Task DiscoveryRegistration_UsesInspectionAndPreservesTheEquivalentFixtureOperations()
     {
         using var provider = new ServiceCollection().AddOpenApiDiscovery().BuildServiceProvider();

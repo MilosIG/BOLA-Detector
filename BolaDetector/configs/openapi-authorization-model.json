@@ -1,0 +1,69 @@
+{
+  "targetOrigin": "http://127.0.0.1:5081",
+  "timeoutSeconds": 5,
+  "identities": [
+    {
+      "name": "owner",
+      "identity": {
+        "id": "00000000-0000-0000-0000-000000000001",
+        "organizationId": "00000000-0000-0000-0001-000000000001",
+        "role": "member",
+        "credentialReference": "env:OPENAPI_MAPPING_FIXTURE_1"
+      }
+    },
+    {
+      "name": "same-organization-member",
+      "identity": {
+        "id": "00000000-0000-0000-0000-000000000002",
+        "organizationId": "00000000-0000-0000-0001-000000000001",
+        "role": "member",
+        "credentialReference": "env:OPENAPI_MAPPING_FIXTURE_2"
+      }
+    },
+    {
+      "name": "external-member",
+      "identity": {
+        "id": "00000000-0000-0000-0000-000000000003",
+        "organizationId": "00000000-0000-0000-0001-000000000002",
+        "role": "member",
+        "credentialReference": "env:OPENAPI_MAPPING_FIXTURE_3"
+      }
+    }
+  ],
+  "resources": [
+    {
+      "id": "document-fixture",
+      "ownerId": "00000000-0000-0000-0000-000000000001",
+      "organizationId": "00000000-0000-0000-0001-000000000001",
+      "resourceType": "document"
+    },
+    {
+      "id": "attachment-fixture",
+      "ownerId": "00000000-0000-0000-0000-000000000001",
+      "organizationId": "00000000-0000-0000-0001-000000000001",
+      "resourceType": "attachment"
+    }
+  ],
+  "operations": [
+    {
+      "operation": {
+        "operationId": "modelRead",
+        "method": "GET",
+        "path": "/documents/{id}"
+      },
+      "resourceType": "document",
+      "action": "read"
+    }
+  ],
+  "rules": [
+    {
+      "resourceType": "document",
+      "action": "read",
+      "requireOwner": true,
+      "requireSameOrganization": true
+    }
+  ],
+  "protectedProperties": [
+    "value"
+  ]
+}

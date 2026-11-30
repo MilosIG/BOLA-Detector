@@ -241,6 +241,10 @@ za operacije i kandidate za resurse, identifikatore i veze. Komanda radi i sa YA
 specifikacijom. Kandidati zahtijevaju eksplicitno mapiranje prije upotrebe u scenariju.
 [Pravila otkrivanja i provjera faze 7.2](docs/implementation-v7-2-operation-and-resource-discovery.md).
 
+Pokreni `dotnet run --project src/BolaDetector.Demo -c Release -- --map-openapi configs/openapi-example.json configs/openapi-example-mapping.json`
+za validaciju eksplicitnog mapiranja kandidata na postojeći model autorizacije.
+[Format mapiranja i provjera faze 7.3](docs/implementation-v7-3-authorization-model-mapping.md).
+
 ## Ostali dijelovi šablona
 
 Glavni `BolaDetector.Api` ima MySQL/EF Core/Identity osnovu i nije potreban za demo. Za bazu i migracije:

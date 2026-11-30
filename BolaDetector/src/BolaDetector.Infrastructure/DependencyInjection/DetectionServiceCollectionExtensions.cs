@@ -6,6 +6,15 @@ namespace BolaDetector.Infrastructure;
 
 public static class DetectionServiceCollectionExtensions
 {
+    public static IServiceCollection AddOpenApiAuthorizationMapping(this IServiceCollection services)
+    {
+        services.AddOpenApiDiscovery();
+        services.TryAddSingleton<IAuthorizationOracle, AuthorizationOracle>();
+        services.TryAddSingleton<IOpenApiMappingLoader, JsonOpenApiMappingLoader>();
+        services.TryAddSingleton<MapOpenApiAuthorization>();
+        return services;
+    }
+
     public static IServiceCollection AddOpenApiDiscovery(this IServiceCollection services)
     {
         services.AddOpenApiInspection();

@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "authorizationModel": "openapi-authorization-model.json",
+  "resources": [
+    {
+      "resourceKey": "/documents",
+      "resourceType": "document"
+    },
+    {
+      "resourceKey": "/documents/{documentId}/attachments",
+      "resourceType": "attachment"
+    }
+  ],
+  "relationships": [
+    {
+      "parentResourceKey": "/documents",
+      "childResourceKey": "/documents/{documentId}/attachments"
+    }
+  ],
+  "operations": [
+    {
+      "operationKey": "GET /documents/{documentId}",
+      "meaning": "Read",
+      "targetResourceKey": "/documents",
+      "authorizationResourceKey": "/documents",
+      "rule": {
+        "resourceType": "document",
+        "action": "read"
+      },
+      "identifiers": [
+        {
+          "parameterName": "documentId",
+          "location": "path",
+          "resourceKey": "/documents",
+          "role": "Target"
+        }
+      ]
+    },
+    {
+      "operationKey": "HEAD /documents/{documentId}",
+      "meaning": "Metadata",
+      "targetResourceKey": "/documents",
+      "identifiers": [
+        {
+          "parameterName": "documentId",
+          "location": "path",
+          "resourceKey": "/documents",
+          "role": "Target"
+        }
+      ],
+      "exclusionReason": "Metadata execution is outside the current Read model."
+    },
+    {
+      "operationKey": "POST /documents/{documentId}/attachments",
+      "meaning": "Create",
+      "targetResourceKey": "/documents/{documentId}/attachments",
+      "authorizationResourceKey": "/documents",
+      "identifiers": [
+        {
+          "parameterName": "documentId",
+          "location": "path",
+          "resourceKey": "/documents",
+          "role": "Parent"
+        }
+      ],
+      "exclusionReason": "The existing model cannot authorize parent-scoped creation."
+    }
+  ]
+}
