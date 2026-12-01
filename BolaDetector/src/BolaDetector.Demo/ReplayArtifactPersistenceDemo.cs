@@ -20,15 +20,9 @@ internal static class ReplayArtifactPersistenceDemo
         var analysis = provider.GetRequiredService<RunUnifiedDetectionAnalysis>();
         var builder = provider.GetRequiredService<BuildRecordedEvidenceArtifact>();
         var persistence = provider.GetRequiredService<PersistRecordedEvidenceArtifact>();
-        var fixtures = ReplayArtifactDemo.Fixtures();
-        var read = (ReadAssessmentInput)fixtures[0];
-        var confirmed = read with
-        {
-            Id = "synthetic-confirmed",
-            Result = read.Result with { ExpectedAllowed = false, Verdict = FindingVerdict.ConfirmedViolation }
-        };
-        var lifecycle = PreparedLifecycle();
-        var report = analysis.Execute("artifact-persistence-demo", [.. fixtures, confirmed, lifecycle]);
+        var fixtures = Fixtures();
+        var lifecycle = fixtures.OfType<LifecycleDeleteAssessmentInput>().Single();
+        var report = analysis.Execute("artifact-persistence-demo", fixtures);
         var directory = Directory.CreateTempSubdirectory("bola-artifact-");
         try
         {
@@ -95,6 +89,18 @@ internal static class ReplayArtifactPersistenceDemo
         {
             directory.Delete(recursive: true);
         }
+    }
+
+    internal static DetectionAssessmentInput[] Fixtures()
+    {
+        var fixtures = ReplayArtifactDemo.Fixtures();
+        var read = (ReadAssessmentInput)fixtures[0];
+        var confirmed = read with
+        {
+            Id = "synthetic-confirmed",
+            Result = read.Result with { ExpectedAllowed = false, Verdict = FindingVerdict.ConfirmedViolation }
+        };
+        return [.. fixtures, confirmed, PreparedLifecycle()];
     }
 
     private static LifecycleDeleteAssessmentInput PreparedLifecycle()

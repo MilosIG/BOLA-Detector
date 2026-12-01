@@ -4,6 +4,12 @@ namespace BolaDetector.Application;
 
 internal static class RecordedObservationValidation
 {
+    internal static RecordedWriteEvidence ForClassification(RecordedWriteEvidence evidence, WriteEvidenceIssue issue) =>
+        issue == WriteEvidenceIssue.None ? evidence : RecordedWriteEvidence.Unavailable;
+
+    internal static RecordedDeleteEvidence ForClassification(RecordedDeleteEvidence evidence, WriteEvidenceIssue issue) =>
+        issue == WriteEvidenceIssue.None ? evidence : RecordedDeleteEvidence.Unavailable;
+
     internal static WriteEvidenceIssue Window(WriteObservationScope scope, int operationOrder,
         (WriteObservationScope Scope, int Order)? before, (WriteObservationScope Scope, int Order)? after)
     {

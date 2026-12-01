@@ -294,6 +294,40 @@ public class LocalRegressionTests
             Is.EqualTo(new[] { "RA_VERSION", "RA_ID", "RA_JSON" }));
     }
 
+    [Test]
+    public async Task Demo_WhenReplayEngineIsSelected_ReanalyzesPreparedEvidenceDeterministically()
+    {
+        var first = await AnalyzeAsync();
+        Assert.That(await AnalyzeAsync(), Is.EqualTo(first));
+        using var output = JsonDocument.Parse(first);
+        var report = output.RootElement;
+        var cases = report.GetProperty("Results").EnumerateArray()
+            .ToDictionary(item => item.GetProperty("Artifact").GetProperty("AssessmentId").GetString()!);
+        Assert.That(cases, Has.Count.EqualTo(7));
+        Assert.That(cases["synthetic-read"].GetProperty("CalculatedVerdict").GetString(), Is.EqualTo("NoViolationObserved"));
+        Assert.That(cases["permitted-write"].GetProperty("CalculatedVerdict").GetString(), Is.EqualTo("NoViolationObserved"));
+        Assert.That(cases["permitted-delete"].GetProperty("CalculatedVerdict").GetString(), Is.EqualTo("NoViolationObserved"));
+        Assert.That(cases["delete-missing-baseline"].GetProperty("CalculatedVerdict").GetString(), Is.EqualTo("LimitedVerification"));
+        Assert.That(cases["synthetic-confirmed"].GetProperty("CalculatedVerdict").GetString(), Is.EqualTo("ConfirmedViolation"));
+        Assert.That(cases["legacy-read"].GetProperty("Outcome").GetString(), Is.EqualTo("Unavailable"));
+        Assert.That(cases["legacy-read"].GetProperty("CalculatedVerdict").ValueKind, Is.EqualTo(JsonValueKind.Null));
+        Assert.That(report.GetProperty("PersistedEquivalent").GetBoolean(), Is.True);
+        var recorded = cases["prepared-lifecycle"].GetProperty("Artifact").GetProperty("Sequence");
+        Assert.That(recorded.GetProperty("Steps").GetArrayLength(), Is.EqualTo(3));
+        var persisted = report.GetProperty("Persisted").GetProperty("Artifact").GetProperty("Sequence");
+        Assert.That(JsonNode.DeepEquals(JsonNode.Parse(persisted.GetRawText()), JsonNode.Parse(recorded.GetRawText())), Is.True);
+        Assert.That(report.GetProperty("Invalid").GetProperty("Diagnostics")[0].GetProperty("Code").GetString(), Is.EqualTo("RA_ID"));
+        Assert.That(first, Does.Not.Contain("fixture-user").And.Not.Contain("/documents/fixture-id"));
+
+        async Task<string> AnalyzeAsync()
+        {
+            await using var demo = await TestProcess.StartAsync("src", "BolaDetector.Demo", workspace.FullName, ["--replay-engine-demo"]);
+            Assert.That(await demo.WaitForExitAsync(), Is.Zero, demo.Diagnostics);
+            Assert.That(demo.StandardError, Is.Empty, demo.Diagnostics);
+            return demo.StandardOutput;
+        }
+    }
+
     private async Task<JsonDocument> InspectAsync(string path, int exitCode, string command = "--inspect-openapi",
         params string[] additionalArguments)
     {

@@ -95,7 +95,7 @@ public sealed class EvaluateRecordedWrite(IAuthorizationOracle authorization, IR
             evidence != RecordedWriteEvidence.Unavailable, operation.Isolated);
 
         var finding = FindingAnalyzer.AnalyzeRecordedWrite(allowed == true, operation.StatusCode,
-            issue == WriteEvidenceIssue.None ? evidence : RecordedWriteEvidence.Unavailable);
+            RecordedObservationValidation.ForClassification(evidence, issue));
         if (issue == WriteEvidenceIssue.AttributionUncertain)
             finding = finding with
             {

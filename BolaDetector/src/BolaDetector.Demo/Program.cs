@@ -52,6 +52,9 @@ try
     if (args.FirstOrDefault() == "--replay-artifact-persistence-demo")
         return await ReplayArtifactPersistenceDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
 
+    if (args.FirstOrDefault() == "--replay-engine-demo")
+        return await ReplayEngineDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
+
     if (args.FirstOrDefault() == "--evaluate-detection")
         return await DetectionEvaluationDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
 

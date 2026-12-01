@@ -292,6 +292,14 @@ dotnet run --project src/BolaDetector.Demo -c Release --no-build -- --replay-art
 
 Demonstracija sprema i ponovo učitava pripremljene artefakte u vlastitom privremenom direktoriju. Učitavanje provjerava verziju, strukturu i identitet zapisa, a spremanje čuva postojeće odredišne datoteke. [Izvještaj faze 8.2](docs/implementation-v8-2-replay-artifact-persistence.md)
 
+### Ponovna analiza zabilježenih dokaza
+
+```powershell
+dotnet run --project src/BolaDetector.Demo -c Release --no-build -- --replay-engine-demo
+```
+
+Demonstracija ponovo klasifikuje pripremljene Read, Write i Delete dokaze iz validiranih artefakata. Izvještaj čuva izvornu odluku i prikazuje nezavisno izračunati ishod ili razlog zbog kojeg izračun nije dostupan. Analiza koristi zabilježene dokaze. Ne prikuplja nova opažanja i ne šalje zahtjeve API-ju. [Izvještaj faze 8.3](docs/implementation-v8-3-replay-engine.md)
+
 ## Ostali dijelovi šablona
 
 Glavni `BolaDetector.Api` ima MySQL/EF Core/Identity osnovu i nije potreban za demo. Za bazu i migracije:

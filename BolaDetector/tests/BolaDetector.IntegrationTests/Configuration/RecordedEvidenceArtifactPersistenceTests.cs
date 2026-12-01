@@ -53,6 +53,30 @@ public class RecordedEvidenceArtifactPersistenceTests
         Assert.That(content, Does.Not.Contain("concrete-id").And.Not.Contain("some-user").And.Not.Contain("HasSequence"));
     }
 
+    [Test]
+    public async Task ReanalysisAcceptsLoadedArtifactsAndPreservesLoadDiagnostics()
+    {
+        var original = ReadArtifact();
+        var file = Location("original.json");
+        var replay = provider.GetRequiredService<ReanalyzeRecordedEvidence>();
+        Assert.That((await persistence.SaveAsync(original, file)).Succeeded, Is.True);
+        var before = await File.ReadAllBytesAsync(file);
+
+        var loaded = replay.Execute(await persistence.LoadAsync(file));
+        var inMemory = replay.Execute(original);
+        var missing = replay.Execute(await persistence.LoadAsync(Location("missing.json")));
+
+        Assert.That(loaded.Outcome, Is.EqualTo(ReanalysisOutcome.Calculated));
+        Assert.That(loaded.CalculatedVerdict, Is.EqualTo(inMemory.CalculatedVerdict));
+        Assert.That(loaded.Artifact!.Id, Is.EqualTo(inMemory.Artifact!.Id));
+        Assert.That(loaded.Artifact.Source, Is.EqualTo(AssessmentSource.Synthetic));
+        Assert.That(loaded.Artifact.Limitations, Is.EqualTo(inMemory.Artifact.Limitations));
+        Assert.That(missing.Outcome, Is.EqualTo(ReanalysisOutcome.InvalidInput));
+        Assert.That(missing.CalculatedVerdict, Is.Null);
+        Assert.That(missing.Diagnostics.Single().Code, Is.EqualTo("RA_NOT_FOUND"));
+        Assert.That(await File.ReadAllBytesAsync(file), Is.EqualTo(before));
+    }
+
     [TestCase("version", "RA_VERSION")]
     [TestCase("identity", "RA_ID")]
     [TestCase("category", "RA_EVIDENCE_CATEGORY")]

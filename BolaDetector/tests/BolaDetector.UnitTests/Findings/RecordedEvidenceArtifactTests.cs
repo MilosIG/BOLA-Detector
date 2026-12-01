@@ -101,6 +101,111 @@ public class RecordedEvidenceArtifactTests
             .Diagnostics.Select(item => item.Code), Does.Contain("RA_RELATIONSHIP"));
     }
 
+    [Test]
+    public void ReanalysisUsesTypedReadEvidenceIndependentlyOfHistoricalVerdict()
+    {
+        var result = new ScenarioResult("Prepared", "actor", "fixture", "GET", "/documents/fixture", false,
+            new(200, 17, null), FindingVerdict.ConfirmedViolation, "Historical", "Prepared")
+            .WithReadEvidence(new(true, true, new string('a', 64)));
+        var input = new ReadAssessmentInput("read", result, AssessmentSource.Synthetic);
+        var report = Analyze(input);
+        var changedHistory = Analyze(input with { Result = result with { Verdict = FindingVerdict.LimitedVerification } });
+        var validator = new ValidateRecordedEvidenceArtifact();
+        var builder = new BuildRecordedEvidenceArtifact(validator);
+        var artifact = builder.Execute(report.Assessments.Single()).Artifact!;
+        var other = builder.Execute(changedHistory.Assessments.Single()).Artifact!;
+        var replay = new ReanalyzeRecordedEvidence(validator);
+
+        var first = replay.Execute(artifact);
+        var second = replay.Execute(other);
+        Assert.That(first.Outcome, Is.EqualTo(ReanalysisOutcome.Calculated));
+        Assert.That(second.CalculatedVerdict, Is.EqualTo(first.CalculatedVerdict).And.EqualTo(FindingVerdict.ConfirmedViolation));
+        Assert.That(first.Artifact!.OriginalVerdict, Is.EqualTo(FindingVerdict.ConfirmedViolation));
+        Assert.That(second.Artifact!.OriginalVerdict, Is.EqualTo(FindingVerdict.LimitedVerification));
+        Assert.That(second.Artifact.Source, Is.EqualTo(AssessmentSource.Synthetic));
+        Assert.That(second.Artifact.Id, Is.EqualTo(other.Id).And.Not.EqualTo(first.Artifact.Id));
+        Assert.That(validator.Execute(other).Succeeded, Is.True);
+        Assert.That(other.OriginalVerdict, Is.EqualTo(FindingVerdict.LimitedVerification));
+        var independent = new ReanalyzeRecordedEvidence(validator).Execute(other);
+        Assert.That(independent.CalculatedVerdict, Is.EqualTo(second.CalculatedVerdict));
+        Assert.That(independent.Artifact, Is.EqualTo(second.Artifact));
+        Assert.That(independent.Limitations, Is.EqualTo(second.Limitations));
+    }
+
+    [Test]
+    public void ReanalysisDistinguishesMissingReadInputsFromACalculatedLimitedVerdictAndInvalidInput()
+    {
+        var response = new ScenarioResult("Prepared", "actor", "fixture", "GET", "/documents/fixture", true,
+            new(null, 0, "internal error"), FindingVerdict.LimitedVerification, "Historical", "Prepared");
+        var input = new ReadAssessmentInput("legacy", response, AssessmentSource.Recorded);
+        var typed = input with { Id = "typed", Result = response.WithReadEvidence(new(false, false, null)) };
+        var validator = new ValidateRecordedEvidenceArtifact();
+        var builder = new BuildRecordedEvidenceArtifact(validator);
+        var artifacts = Analyze(input, typed).Assessments.Select(item => builder.Execute(item).Artifact!).ToArray();
+        var replay = new ReanalyzeRecordedEvidence(validator);
+
+        var unavailable = replay.Execute(artifacts[0]);
+        var calculated = replay.Execute(artifacts[1]);
+        Assert.That(unavailable.Outcome, Is.EqualTo(ReanalysisOutcome.Unavailable));
+        Assert.That(unavailable.CalculatedVerdict, Is.Null);
+        Assert.That(unavailable.Artifact!.Limitations, Does.Contain(ArtifactLimitation.ReadComparisonNotRecorded));
+        Assert.That(unavailable.Diagnostics.Single().Code, Is.EqualTo("RE_INPUT_MISSING"));
+        Assert.That(calculated.EvidenceSufficient, Is.True);
+        Assert.That(calculated.CalculatedVerdict, Is.EqualTo(FindingVerdict.LimitedVerification));
+        var invalid = replay.Execute(new RecordedEvidenceArtifactResult(artifacts[1] with { Id = "bad" }, []));
+        Assert.That(invalid.Outcome, Is.EqualTo(ReanalysisOutcome.InvalidInput));
+        Assert.That(invalid.CalculatedVerdict, Is.Null);
+        Assert.That(invalid.Diagnostics.Single().Code, Is.EqualTo("RA_ID"));
+        Assert.That(replay.Execute(artifacts[1] with { Version = 999 }).Diagnostics.Single().Code, Is.EqualTo("RA_VERSION"));
+        Assert.Throws<OperationCanceledException>(() => replay.Execute(artifacts[1], new CancellationToken(true)));
+    }
+
+    [TestCase(true, FindingVerdict.ConfirmedViolation)]
+    [TestCase(false, FindingVerdict.LimitedVerification)]
+    public void ReanalysisUsesTheOriginalWriteAndDeleteAttributionGate(bool isolated, FindingVerdict verdict)
+    {
+        var other = Owner with { Id = new("00000000-0000-0000-0000-000000000004") };
+        var before = new ScopedWriteObservation(Scope, 1, new(Scope.Resource.Id, "before", true));
+        var write = new WriteAssessmentInput("write", new(Scope, other, DeleteRule with { Action = "write" }, 2, 204, isolated),
+            before, before with { Order = 3, Snapshot = before.Snapshot with { Content = "after" } }, "value", "intended");
+        var present = new ScopedDeleteObservation(Scope, 1, ResourceAvailability.Present, DeleteObservationAuthority.IndependentAuthorizedObserver);
+        var delete = new DeleteAssessmentInput("delete", new(Scope, other, DeleteRule, 2, 204, isolated),
+            present, present with { Order = 3, Availability = ResourceAvailability.Absent });
+        var validator = new ValidateRecordedEvidenceArtifact();
+        var builder = new BuildRecordedEvidenceArtifact(validator);
+        var replay = new ReanalyzeRecordedEvidence(validator);
+        var artifacts = Analyze(write, delete).Assessments.Select(item => builder.Execute(item).Artifact!).ToArray();
+        Assert.That(((ArtifactWriteEvidence)artifacts[0].Evidence).Comparison, Is.EqualTo(RecordedWriteEvidence.IntendedChange));
+        Assert.That(((ArtifactDeleteEvidence)artifacts[1].Evidence).Comparison, Is.EqualTo(RecordedDeleteEvidence.VerifiedAbsence));
+        foreach (var artifact in artifacts)
+        {
+            var calculated = replay.Execute(artifact);
+            Assert.That(calculated.Outcome, Is.EqualTo(ReanalysisOutcome.Calculated));
+            Assert.That(calculated.CalculatedVerdict, Is.EqualTo(verdict).And.EqualTo(artifact.OriginalVerdict));
+            Assert.That(calculated.Limitations.Contains(ReanalysisLimitation.RestrictedObservationWindow), Is.EqualTo(!isolated));
+        }
+    }
+
+    [Test]
+    public void ReanalysisHandlesUnknownAuthorizationAccordingToEachClassifiersInputContract()
+    {
+        var unknownActor = Owner with { OrganizationId = Guid.Empty };
+        var write = new WriteAssessmentInput("write", new(Scope, unknownActor, DeleteRule with { Action = "write" }, 2, 204, true),
+            null, null, "value", "intended");
+        var delete = new DeleteAssessmentInput("delete", new(Scope, unknownActor, DeleteRule, 2, 204, true), null, null);
+        var validator = new ValidateRecordedEvidenceArtifact();
+        var builder = new BuildRecordedEvidenceArtifact(validator);
+        var replay = new ReanalyzeRecordedEvidence(validator);
+        var results = Analyze(write, delete).Assessments.Select(item => replay.Execute(builder.Execute(item))).ToArray();
+
+        Assert.That(results[0].Outcome, Is.EqualTo(ReanalysisOutcome.Unavailable));
+        Assert.That(results[0].Diagnostics.Single().Location, Is.EqualTo("expectedAllowed"));
+        Assert.That(results[0].CalculatedVerdict, Is.Null);
+        Assert.That(results[1].Outcome, Is.EqualTo(ReanalysisOutcome.Calculated));
+        Assert.That(results[1].Artifact!.ExpectedAllowed, Is.Null);
+        Assert.That(results[1].CalculatedVerdict, Is.EqualTo(FindingVerdict.LimitedVerification));
+    }
+
     private static UnifiedDetectionReport Analyze(params DetectionAssessmentInput[] inputs)
     {
         var oracle = new AuthorizationOracle();

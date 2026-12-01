@@ -65,9 +65,13 @@ public static class FindingAnalyzer
     }
 
     public static FindingAnalysis AnalyzeRead(bool expectedAllowed, int? statusCode,
-        bool baselineVerified, bool protectedDataMatched, string? fingerprint, string? error)
+        bool baselineVerified, bool protectedDataMatched, string? fingerprint, string? error) =>
+        AnalyzeRead(expectedAllowed, statusCode, baselineVerified, protectedDataMatched, fingerprint, error is not null);
+
+    public static FindingAnalysis AnalyzeRead(bool expectedAllowed, int? statusCode,
+        bool baselineVerified, bool protectedDataMatched, string? fingerprint, bool responseError)
     {
-        if (error is not null || !baselineVerified)
+        if (responseError || !baselineVerified)
             return new(FindingVerdict.LimitedVerification, "Request or owner baseline could not be verified.", "No reliable comparison available.");
         if (!expectedAllowed && protectedDataMatched)
             return new(FindingVerdict.ConfirmedViolation, "Unauthorized identity received the resource's protected fields verified against the owner response.",
