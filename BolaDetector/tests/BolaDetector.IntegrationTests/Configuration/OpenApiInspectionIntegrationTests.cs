@@ -9,6 +9,30 @@ namespace BolaDetector.IntegrationTests;
 public class OpenApiInspectionIntegrationTests
 {
     [Test]
+    public async Task CoverageRegistration_ComposesLocalFixturesWithoutExecutionServices()
+    {
+        using var provider = new ServiceCollection().AddOpenApiCoverageAnalysis().BuildServiceProvider();
+        var inspector = provider.GetRequiredService<IOpenApiInspector>();
+        var discovery = provider.GetRequiredService<DiscoverOpenApi>();
+        var loader = provider.GetRequiredService<IOpenApiMappingLoader>();
+        var analyzer = provider.GetRequiredService<AnalyzeOpenApiCoverage>();
+        var directory = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "BolaDetector.sln")))
+            directory = directory.Parent;
+        var configs = Path.Combine(directory!.FullName, "configs");
+        var (mapping, model) = await loader.LoadAsync(Path.Combine(configs, "openapi-example-mapping.json"), CancellationToken.None);
+        var json = discovery.Execute(await inspector.InspectFileAsync(Path.Combine(configs, "openapi-example.json")));
+        var yaml = discovery.Execute(await inspector.InspectFileAsync(Path.Combine(configs, "openapi-example.yaml")));
+        var result = analyzer.Execute(json, mapping, model);
+
+        Assert.That(result.Succeeded, Is.True);
+        Assert.That(JsonSerializer.Serialize(analyzer.Execute(yaml, mapping, model)), Is.EqualTo(JsonSerializer.Serialize(result)));
+        Assert.That(provider.GetService<IScenarioRequestExecutor>(), Is.Null);
+        Assert.That(provider.GetService<ITestCredentialProvider>(), Is.Null);
+        Assert.That(analyzer.Execute(json, mapping with { Version = 999 }, model).Operations, Is.Empty);
+    }
+
+    [Test]
     public async Task MappingRegistration_ComposesInspectionDiscoveryAndValidatedLocalConfiguration()
     {
         using var provider = new ServiceCollection().AddOpenApiAuthorizationMapping().BuildServiceProvider();

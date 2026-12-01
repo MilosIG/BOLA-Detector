@@ -104,6 +104,49 @@ public class LocalRegressionTests
         Assert.That(listener.Pending(), Is.False);
     }
 
+    [Test]
+    public async Task Demo_WhenOpenApiCoverageIsSelected_ReportsOnlyOfflinePolicyCounts()
+    {
+        const string command = "--analyze-openapi-coverage";
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var address = $"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}";
+        var directory = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "BolaDetector.sln")))
+            directory = directory.Parent;
+        var configs = Path.Combine(directory!.FullName, "configs");
+        var spec = Path.Combine(workspace.FullName, "specification.json");
+        var mapping = Path.Combine(workspace.FullName, "mapping.json");
+        var model = Path.Combine(workspace.FullName, "openapi-authorization-model.json");
+        var fixture = await File.ReadAllTextAsync(Path.Combine(configs, "openapi-example.json"));
+        await File.WriteAllTextAsync(spec, fixture.Replace("https://api.example.invalid/v1", address, StringComparison.Ordinal));
+        await File.WriteAllTextAsync(mapping, await File.ReadAllTextAsync(Path.Combine(configs, "openapi-example-mapping.json")));
+        File.Copy(Path.Combine(configs, "openapi-authorization-model.json"), model);
+
+        using var analyzed = await InspectAsync(spec, 0, command, mapping);
+        var report = analyzed.RootElement;
+        Assert.That(report.GetProperty("Outcome").GetString(), Is.EqualTo("Analyzed"));
+        Assert.That(report.GetProperty("EligibleOperationCount").GetInt32(), Is.EqualTo(1));
+        Assert.That(report.GetProperty("ExcludedOperations").EnumerateArray().Select(item => item.GetProperty("OperationKey").GetString()),
+            Is.EqualTo(new[] { "HEAD /documents/{documentId}", "POST /documents/{documentId}/attachments" }));
+        Assert.That(report.GetProperty("ExpectedAllowedCaseCount").GetInt64(), Is.EqualTo(1));
+        Assert.That(report.GetProperty("ExpectedDeniedCaseCount").GetInt64(), Is.EqualTo(2));
+        Assert.That(report.GetProperty("MissingContexts").GetArrayLength(), Is.Zero);
+        Assert.That(report.GetRawText(), Does.Not.Contain(address).And.Not.Contain("document-fixture").And.Not.Contain("env:"));
+
+        await File.WriteAllTextAsync(model, "{}");
+        using var invalidModel = await InspectAsync(spec, 1, command, mapping);
+        Assert.That(invalidModel.RootElement.GetProperty("Operations").GetArrayLength(), Is.Zero);
+        Assert.That(invalidModel.RootElement.GetProperty("Diagnostics")[0].GetProperty("Location").GetString(), Does.StartWith("authorizationModel."));
+
+        await File.WriteAllTextAsync(mapping, """{"version":999}""");
+        using var invalidMapping = await InspectAsync(spec, 1, command, mapping);
+        Assert.That(invalidMapping.RootElement.GetProperty("Outcome").GetString(), Is.EqualTo("Failed"));
+        Assert.That(invalidMapping.RootElement.GetProperty("Operations").GetArrayLength(), Is.Zero);
+        Assert.That(invalidMapping.RootElement.GetProperty("Diagnostics")[0].GetProperty("Code").GetString(), Is.EqualTo("OM_VERSION"));
+        Assert.That(listener.Pending(), Is.False);
+    }
+
     private async Task<JsonDocument> InspectAsync(string path, int exitCode, string command = "--inspect-openapi",
         params string[] additionalArguments)
     {

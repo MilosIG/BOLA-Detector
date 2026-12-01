@@ -120,7 +120,121 @@ public class OpenApiAuthorizationMappingTests
         Assert.That(result.Diagnostics.Select(item => item.Code), Does.Contain("OM_UNKNOWN_RULE"));
     }
 
-    private static OpenApiDiscoveryResult Discover()
+    [TestCase(true, true, 1, 2)]
+    [TestCase(false, true, 2, 1)]
+    [TestCase(false, false, 3, 0)]
+    [TestCase(true, false, 1, 2)]
+    public void Coverage_UsesConfiguredRuleForAllRepresentedContexts(bool owner, bool organization, long allowed, long denied)
+    {
+        var input = CreateModel();
+        var rule = new AccessRule("document", "read", owner, organization);
+        input.Rules[0] = rule;
+        var result = CreateAnalyzer().Execute(Discover(), Mapping, ValidatedDetectionConfiguration.Create(input));
+        var operation = result.Operations.Single();
+
+        Assert.That(result.Outcome, Is.EqualTo(OpenApiCoverageOutcome.Analyzed));
+        Assert.That(result.ExpectedAllowedCaseCount, Is.EqualTo(allowed));
+        Assert.That(result.ExpectedDeniedCaseCount, Is.EqualTo(denied));
+        Assert.That(result.RepresentedContexts, Is.EqualTo(Enum.GetValues<AuthorizationContext>()));
+        Assert.That(result.MissingContexts, Is.Empty);
+        Assert.That(operation.Rule, Is.EqualTo(rule));
+        Assert.That(operation.Counts.Select(item => item.ExpectedAllowed), Is.EqualTo(new[] { true, !owner, !owner && !organization }));
+        Assert.That(operation.Counts.Select(item => item.LogicalCaseCount), Is.EqualTo(new[] { 1L, 1L, 1L }));
+        Assert.That(result.ExcludedOperations.Select(item => item.OperationKey), Is.EqualTo(new[] { Head, Post }));
+        Assert.That(result.ExcludedOperations.Select(item => item.Reason), Is.EqualTo(Mapping.Operations.Skip(1).Select(item => item.ExclusionReason)));
+    }
+
+    [Test]
+    public void Coverage_ReportsGapsAndKeepsDistinctOperationsInDeterministicOrder()
+    {
+        var input = CreateModel();
+        input.Identities.RemoveAt(2);
+        input.Resources.Add(input.Resources[0] with { Id = "second-document" });
+        var model = ValidatedDetectionConfiguration.Create(input);
+        const string archive = "/archive";
+        const string aliasKey = "GET /archive/{documentId}";
+        var discovery = Discover(includeArchive: true);
+        var mapping = Mapping with
+        {
+            Resources = [.. Mapping.Resources, new(archive, "document")],
+            Operations =
+            [
+                .. Mapping.Operations,
+                new(aliasKey, OpenApiOperationMeaning.Read, archive, archive, new("document", "read"), [Target with { ResourceKey = archive }])
+            ]
+        };
+        var analyzer = CreateAnalyzer();
+        var result = analyzer.Execute(discovery, mapping, model);
+        var repeated = analyzer.Execute(discovery with { Operations = [.. discovery.Operations.Reverse()] },
+            mapping with { Operations = [.. mapping.Operations.Reverse()] }, model);
+
+        Assert.That(result.Operations.Select(item => item.OperationKey), Is.EqualTo(new[] { aliasKey, Get }));
+        Assert.That(result.MissingContexts, Is.EqualTo(new[] { AuthorizationContext.CrossOrganization }));
+        Assert.That(result.Operations.All(item => item.MissingContexts.SequenceEqual(result.MissingContexts)), Is.True);
+        Assert.That(result.ExpectedAllowedCaseCount, Is.EqualTo(4));
+        Assert.That(result.ExpectedDeniedCaseCount, Is.EqualTo(4));
+        Assert.That(JsonSerializer.Serialize(repeated), Is.EqualTo(JsonSerializer.Serialize(result)));
+        Assert.That(result.Operations.RemoveAt(0), Has.Length.EqualTo(1));
+        Assert.That(result.Operations, Has.Length.EqualTo(2));
+    }
+
+    [Test]
+    public void Coverage_DistinguishesExcludedOnlyMappingFromInvalidInputs()
+    {
+        var analyzer = CreateAnalyzer();
+        var discovery = Discover();
+        var model = ValidatedDetectionConfiguration.Create(CreateModel());
+        var excluded = Mapping with
+        {
+            Operations = [Mapping.Operations[0] with { ExclusionReason = "Fixture exclusion" }, .. Mapping.Operations.Skip(1)]
+        };
+        var empty = analyzer.Execute(discovery, excluded, model);
+        Assert.That(empty.Succeeded, Is.True);
+        Assert.That(empty.Outcome, Is.EqualTo(OpenApiCoverageOutcome.NoEligibleOperations));
+        Assert.That(empty.ExcludedOperationCount, Is.EqualTo(3));
+        Assert.That(empty.MissingContexts, Is.EqualTo(Enum.GetValues<AuthorizationContext>()));
+
+        var failures = new[]
+        {
+            analyzer.Execute(discovery, Mapping with { Version = 2 }, model),
+            analyzer.Execute(discovery, Mapping with { Operations = [.. Mapping.Operations.Skip(1)] }, model),
+            analyzer.Execute(discovery, Mapping, null)
+        };
+        Assert.That(failures.Select(item => item.MappingOutcome), Is.EqualTo(new[]
+        {
+            OpenApiMappingOutcome.Failed, OpenApiMappingOutcome.RequiresReview, OpenApiMappingOutcome.Failed
+        }));
+        foreach (var failure in failures)
+        {
+            Assert.That(failure.Succeeded, Is.False);
+            Assert.That(failure.Operations, Is.Empty);
+            Assert.That(failure.MissingContexts, Is.Empty);
+            Assert.That(failure.Diagnostics, Is.Not.Empty);
+        }
+    }
+
+    [Test]
+    public void Coverage_UsesInjectedOracleAndHonorsCancellation()
+    {
+        var oracle = new AllowAllOracle();
+        var analyzer = new AnalyzeOpenApiCoverage(new MapOpenApiAuthorization(oracle), oracle);
+        var model = ValidatedDetectionConfiguration.Create(CreateModel());
+        Assert.That(analyzer.Execute(Discover(), Mapping, model).ExpectedAllowedCaseCount, Is.EqualTo(3));
+        Assert.Throws<OperationCanceledException>(() => analyzer.Execute(Discover(), Mapping, model, new CancellationToken(true)));
+    }
+
+    private sealed class AllowAllOracle : IAuthorizationOracle
+    {
+        public bool IsAllowed(TestIdentity identity, TestResource resource, AccessRule rule) => true;
+    }
+
+    private static AnalyzeOpenApiCoverage CreateAnalyzer()
+    {
+        var oracle = new AuthorizationOracle();
+        return new(new MapOpenApiAuthorization(oracle), oracle);
+    }
+
+    private static OpenApiDiscoveryResult Discover(bool includeArchive = false)
     {
         var parameter = new OpenApiParameterMetadata("documentId", "path", true, OpenApiParameterOrigin.PathItem,
             new("string", "uuid", null, null), null);
@@ -132,6 +246,8 @@ public class OpenApiAuthorizationMappingTests
                 new("/documents/{documentId}", [], [read, read with { Method = "HEAD", OperationId = null }]),
                 new(Attachment, [], [read with { Method = "POST", OperationId = "create", RequestBody = body }])
             ], [], [], []);
+        if (includeArchive)
+            spec = spec with { Paths = [.. spec.Paths, new("/archive/{documentId}", [], [read])] };
         return new DiscoverOpenApi().Execute(new(spec, []));
     }
 

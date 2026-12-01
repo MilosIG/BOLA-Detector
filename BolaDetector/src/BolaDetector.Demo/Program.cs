@@ -19,6 +19,9 @@ try
     if (args.FirstOrDefault() == "--map-openapi")
         return await OpenApiMappingDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
 
+    if (args.FirstOrDefault() == "--analyze-openapi-coverage")
+        return await OpenApiMappingDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token, analyzeCoverage: true);
+
     if (args.FirstOrDefault() == "--document-sequence")
         return await DocumentSequenceDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
 

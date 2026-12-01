@@ -245,6 +245,19 @@ Pokreni `dotnet run --project src/BolaDetector.Demo -c Release -- --map-openapi 
 za validaciju eksplicitnog mapiranja kandidata na postojeći model autorizacije.
 [Format mapiranja i provjera faze 7.3](docs/implementation-v7-3-authorization-model-mapping.md).
 
+### Pokrivenost autorizacione politike
+
+Pokreni analizu iz direktorija rješenja.
+
+```powershell
+dotnet run --project src/BolaDetector.Demo -c Release -- --analyze-openapi-coverage configs/openapi-example.json configs/openapi-example-mapping.json
+dotnet run --project src/BolaDetector.Demo -c Release -- --analyze-openapi-coverage configs/openapi-example.yaml configs/openapi-example-mapping.json
+```
+
+Komanda lokalno validira mapiranje i model te prikazuje očekivane odluke po operaciji i kategoriji pristupa. Oba primjera daju jedan očekivano dozvoljen i dva očekivano odbijena logička slučaja. Izlazni kod 0 označava uspješnu validaciju i analizu, uključujući mapiranje bez podobnih operacija. Kod 1 označava neispravan ili nepotpun ulaz, a 130 otkazivanje.
+
+Analiza ne izvršava autorizacione testove i ne otkriva ranjivosti. [Izvještaj faze 7.4.1](docs/implementation-v7-4-1-authorization-policy-coverage.md)
+
 ## Ostali dijelovi šablona
 
 Glavni `BolaDetector.Api` ima MySQL/EF Core/Identity osnovu i nije potreban za demo. Za bazu i migracije:
