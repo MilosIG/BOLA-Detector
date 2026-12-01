@@ -13,7 +13,15 @@ public sealed class AnalyzeOpenApiCoverage(MapOpenApiAuthorization mapper, IAuth
         if (!mapping.Succeeded)
             return OpenApiCoverageResult.FromMappingFailure(mapping);
 
-        var resources = model!.Resources.ToLookup(item => item.ResourceType, StringComparer.Ordinal);
+        return EvaluateValidatedMapping(mapping, model!, cancellationToken);
+    }
+
+    // The caller must have mapped and validated against this same snapshot.
+    internal OpenApiCoverageResult EvaluateValidatedMapping(OpenApiMappingResult mapping,
+        ValidatedDetectionConfiguration model, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var resources = model.Resources.ToLookup(item => item.ResourceType, StringComparer.Ordinal);
         var operations = ImmutableArray.CreateBuilder<OpenApiOperationCoverage>();
         var exclusions = ImmutableArray.CreateBuilder<OpenApiCoverageExclusion>();
         foreach (var operation in mapping.Operations)

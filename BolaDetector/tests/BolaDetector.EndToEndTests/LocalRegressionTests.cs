@@ -192,6 +192,58 @@ public class LocalRegressionTests
         Assert.That(listener.Pending(), Is.False);
     }
 
+    [Test]
+    public async Task Demo_WhenOpenApiWorkflowIsSelected_ReportsEquivalentStagesAndStopsAtInvalidInputs()
+    {
+        const string command = "--validate-openapi-workflow";
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var address = $"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}";
+        var directory = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "BolaDetector.sln")))
+            directory = directory.Parent;
+        var configs = Path.Combine(directory!.FullName, "configs");
+        var mapping = Path.Combine(configs, "openapi-example-mapping.json");
+        var jsonPath = Path.Combine(workspace.FullName, "workflow.json");
+        var yamlPath = Path.Combine(workspace.FullName, "workflow.yaml");
+        foreach (var path in new[] { jsonPath, yamlPath })
+        {
+            var fixture = await File.ReadAllTextAsync(Path.Combine(configs, "openapi-example" + Path.GetExtension(path)));
+            await File.WriteAllTextAsync(path, fixture.Replace("https://api.example.invalid/v1", address, StringComparison.Ordinal));
+        }
+
+        using var json = await InspectAsync(jsonPath, 0, command, mapping);
+        using var yaml = await InspectAsync(yamlPath, 0, command, mapping);
+        var report = json.RootElement;
+        Assert.That(yaml.RootElement.GetRawText(), Is.EqualTo(report.GetRawText()));
+        Assert.That(report.GetProperty("Outcome").GetString(), Is.EqualTo("Validated"));
+        Assert.That(Statuses(report), Is.EqualTo(Enumerable.Repeat("Completed", 6)));
+        Assert.That(report.GetProperty("Discovery").GetProperty("OperationCount").GetInt32(), Is.EqualTo(3));
+        Assert.That(report.GetProperty("Plan").GetProperty("RepresentedPolicyCaseCount").GetInt64(), Is.EqualTo(3));
+        Assert.That(report.GetProperty("Plan").GetProperty("ExcludedOperationCount").GetInt32(), Is.EqualTo(2));
+        Assert.That(report.GetProperty("Limitations").GetArrayLength(), Is.GreaterThan(0));
+        Assert.That(report.GetRawText(), Does.Not.Contain(address).And.Not.Contain("env:").And.Not.Contain("document-fixture"));
+
+        var invalidMapping = Path.Combine(workspace.FullName, "invalid.json");
+        await File.WriteAllTextAsync(invalidMapping, """{"version":999}""");
+        using var badMap = await InspectAsync(jsonPath, 1, command, invalidMapping);
+        Assert.That(Statuses(badMap.RootElement), Is.EqualTo(new[] { "Completed", "Completed", "Failed", "NotExecuted", "NotExecuted", "NotExecuted" }));
+        Assert.That(badMap.RootElement.GetProperty("Plan").ValueKind, Is.EqualTo(JsonValueKind.Null));
+        Assert.That(Codes(badMap.RootElement), Does.Contain("OM_VERSION"));
+
+        await File.WriteAllTextAsync(jsonPath, """{"openapi":"3.1.0","info":{"title":"Fixture","version":"1"},"paths":{}}""");
+        using var badSpec = await InspectAsync(jsonPath, 1, command, mapping);
+        Assert.That(Statuses(badSpec.RootElement), Is.EqualTo(new[] { "Failed" }.Concat(Enumerable.Repeat("NotExecuted", 5))));
+        Assert.That(badSpec.RootElement.GetProperty("Plan").ValueKind, Is.EqualTo(JsonValueKind.Null));
+        Assert.That(Codes(badSpec.RootElement), Is.EqualTo(new[] { "OA_VERSION" }));
+        Assert.That(listener.Pending(), Is.False);
+
+        static IEnumerable<string?> Statuses(JsonElement root) =>
+            root.GetProperty("Stages").EnumerateArray().Select(item => item.GetProperty("Status").GetString());
+        static IEnumerable<string?> Codes(JsonElement root) =>
+            root.GetProperty("Diagnostics").EnumerateArray().Select(item => item.GetProperty("Code").GetString());
+    }
+
     private async Task<JsonDocument> InspectAsync(string path, int exitCode, string command = "--inspect-openapi",
         params string[] additionalArguments)
     {

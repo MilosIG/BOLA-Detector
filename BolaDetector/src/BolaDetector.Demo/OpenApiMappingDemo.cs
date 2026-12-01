@@ -12,7 +12,7 @@ internal static class OpenApiMappingDemo
 
     internal static async Task<int> RunAsync(string[] args, CancellationToken cancellationToken, ReportKind kind = ReportKind.Mapping)
     {
-        using var provider = new ServiceCollection().AddOpenApiVerificationPlanning().BuildServiceProvider();
+        using var provider = new ServiceCollection().AddOpenApiWorkflowValidation().BuildServiceProvider();
         var (report, succeeded) = args.Length == 2 ? await EvaluateAsync()
             : ReportMapping(new OpenApiMappingResult(null, null, OpenApiMappingOutcome.Failed, [], [], [], [],
                 [new("OM_ARGUMENT", OpenApiDiagnosticSeverity.Error, "$", "Provide a local OpenAPI path and a local mapping path.")]));
@@ -37,24 +37,10 @@ internal static class OpenApiMappingDemo
         {
             var inspection = await provider.GetRequiredService<IOpenApiInspector>().InspectFileAsync(args[0], cancellationToken);
             var discovery = provider.GetRequiredService<DiscoverOpenApi>().Execute(inspection, cancellationToken);
-            var mapper = provider.GetRequiredService<MapOpenApiAuthorization>();
-            if (!discovery.Succeeded)
-                return ReportMapping(mapper.Execute(discovery, null, null, cancellationToken));
-            try
-            {
-                var (mapping, model) = await provider.GetRequiredService<IOpenApiMappingLoader>().LoadAsync(args[1], cancellationToken);
-                if (kind == ReportKind.Mapping)
-                    return ReportMapping(mapper.Execute(discovery, mapping, model, cancellationToken));
-
-                var coverage = provider.GetRequiredService<AnalyzeOpenApiCoverage>().Execute(discovery, mapping, model, cancellationToken);
-                return ReportCoverage(coverage);
-            }
-            catch (ConfigurationValidationException exception)
-            {
-                return ReportMapping(new(null, discovery.Specification, OpenApiMappingOutcome.Failed, [], [], [],
-                    [.. discovery.Operations.Select(item => item.Key)],
-                    [.. exception.Errors.Select(item => new OpenApiInspectionDiagnostic(item.Code, OpenApiDiagnosticSeverity.Error, item.Path, item.Message))]));
-            }
+            var workflow = provider.GetRequiredService<ValidateOpenApiWorkflow>();
+            return kind == ReportKind.Mapping
+                ? ReportMapping(await workflow.ExecuteMappingAsync(discovery, args[1], cancellationToken))
+                : ReportCoverage(await workflow.ExecuteCoverageAsync(discovery, args[1], cancellationToken));
         }
     }
 }

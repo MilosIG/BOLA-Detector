@@ -1,5 +1,6 @@
 using BolaDetector.Application;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using BolaDetector.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
@@ -8,6 +9,71 @@ namespace BolaDetector.IntegrationTests;
 
 public class OpenApiInspectionIntegrationTests
 {
+    [Test]
+    public async Task WorkflowRegistration_ComposesLocalStagesAndPreservesPlanIdentityAndParameterOrigins()
+    {
+        using var provider = new ServiceCollection().AddOpenApiWorkflowValidation().BuildServiceProvider();
+        var workflow = provider.GetRequiredService<ValidateOpenApiWorkflow>();
+        var directory = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "BolaDetector.sln")))
+            directory = directory.Parent;
+        var configs = Path.Combine(directory!.FullName, "configs");
+        var jsonPath = Path.Combine(configs, "openapi-example.json");
+        var yamlPath = Path.Combine(configs, "openapi-example.yaml");
+        var mappingPath = Path.Combine(configs, "openapi-example-mapping.json");
+        var json = await workflow.ExecuteAsync(jsonPath, mappingPath);
+        var yaml = await workflow.ExecuteAsync(yamlPath, mappingPath);
+        var inspector = provider.GetRequiredService<IOpenApiInspector>();
+        var discovery = provider.GetRequiredService<DiscoverOpenApi>().Execute(await inspector.InspectFileAsync(jsonPath));
+        var coverage = await workflow.ExecuteCoverageAsync(discovery, mappingPath);
+        var plan = provider.GetRequiredService<PlanOpenApiVerification>().Execute(coverage);
+
+        Assert.That(json.Outcome, Is.EqualTo(OpenApiWorkflowOutcome.Validated));
+        Assert.That(json.Stages.Select(item => item.Stage), Is.EqualTo(Enum.GetValues<OpenApiWorkflowStage>()));
+        Assert.That(json.Stages.All(item => item.Status == OpenApiStageStatus.Completed), Is.True);
+        Assert.That(JsonSerializer.Serialize(yaml), Is.EqualTo(JsonSerializer.Serialize(json)));
+        Assert.That(JsonSerializer.Serialize(await workflow.ExecuteAsync(jsonPath, mappingPath)), Is.EqualTo(JsonSerializer.Serialize(json)));
+        Assert.That(json.Stages.RemoveAt(0), Has.Length.EqualTo(5));
+        Assert.That(json.Stages, Has.Length.EqualTo(6));
+        Assert.That(json.Plan!.Cases.Select(item => item.Id), Is.EqualTo(plan.Cases.Select(item => item.Id)));
+        Assert.That(json.Diagnostics.Count(item => item.Code == "OD_MISSING_OPERATION_ID"), Is.EqualTo(1));
+        Assert.That(json.Consistency!.Succeeded, Is.True);
+        var read = json.Consistency.ParameterContracts.Single(item => item.OperationKey.StartsWith("GET ", StringComparison.Ordinal));
+        var id = read.Parameters.Single(item => item.Name == "documentId");
+        var limit = read.Parameters.Single(item => item.Name == "limit");
+        Assert.That(id.Identifier!.Role, Is.EqualTo(OpenApiIdentifierRole.Target));
+        Assert.That(id.Schema!.Format, Is.EqualTo("uuid"));
+        Assert.That(id.Origin, Is.EqualTo(OpenApiParameterOrigin.PathItem));
+        Assert.That(limit.Origin, Is.EqualTo(OpenApiParameterOrigin.Operation));
+        Assert.That(limit.Schema!.Format, Is.EqualTo("int64"));
+        Assert.That(limit.Support, Is.EqualTo(OpenApiParameterSupport.OptionalOutsideModel));
+        var create = json.Consistency.ParameterContracts.Single(item => item.OperationKey.StartsWith("POST ", StringComparison.Ordinal));
+        Assert.That(create.Parameters.Single().Identifier!.Role, Is.EqualTo(OpenApiIdentifierRole.Parent));
+        Assert.That(create.RequiresBody, Is.True);
+        Assert.That(provider.GetService<IScenarioRequestExecutor>(), Is.Null);
+
+        var temporary = Directory.CreateTempSubdirectory("bola-workflow-");
+        try
+        {
+            var excludedPath = Path.Combine(temporary.FullName, "excluded.json");
+            var configuration = JsonNode.Parse(await File.ReadAllTextAsync(mappingPath))!;
+            configuration["operations"]![0]!["exclusionReason"] = "Fixture excludes Read.";
+            await File.WriteAllTextAsync(excludedPath, configuration.ToJsonString());
+            File.Copy(Path.Combine(configs, "openapi-authorization-model.json"),
+                Path.Combine(temporary.FullName, "openapi-authorization-model.json"));
+            var excluded = await workflow.ExecuteAsync(jsonPath, excludedPath);
+            Assert.That(excluded.Outcome, Is.EqualTo(OpenApiWorkflowOutcome.Incomplete));
+            Assert.That(excluded.Succeeded, Is.True);
+            Assert.That(excluded.Plan!.Cases, Is.Empty);
+            Assert.That(excluded.Plan.ExcludedOperationCount, Is.EqualTo(3));
+            Assert.That(excluded.Plan.MissingContexts, Is.EqualTo(Enum.GetValues<AuthorizationContext>()));
+        }
+        finally
+        {
+            temporary.Delete(recursive: true);
+        }
+    }
+
     [Test]
     public async Task VerificationPlanningRegistration_ProjectsEquivalentCoverageWithoutExecutionServices()
     {

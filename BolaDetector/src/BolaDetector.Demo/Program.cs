@@ -25,6 +25,9 @@ try
     if (args.FirstOrDefault() == "--plan-openapi-verification")
         return await OpenApiMappingDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token, OpenApiMappingDemo.ReportKind.VerificationPlan);
 
+    if (args.FirstOrDefault() == "--validate-openapi-workflow")
+        return await OpenApiWorkflowDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
+
     if (args.FirstOrDefault() == "--document-sequence")
         return await DocumentSequenceDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
 

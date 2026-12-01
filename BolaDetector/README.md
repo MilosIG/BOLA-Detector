@@ -267,6 +267,15 @@ dotnet run --project src/BolaDetector.Demo -c Release -- --plan-openapi-verifica
 
 Plan iz analize pokrivenosti preuzima očekivane odluke i opisuje cilj provjere i potrebne dokaze. Jedan zapis može predstavljati više logičkih slučajeva. Izlazni kod 0 označava uspješno planiranje, uključujući mapiranje bez podobnih operacija. Kod 1 označava neispravan ili nepotpun ulaz, a 130 otkazivanje. [Izvještaj faze 7.4.2](docs/implementation-v7-4-2-logical-verification-planning.md)
 
+### Integrisana provjera OpenAPI toka
+
+```powershell
+dotnet run --project src/BolaDetector.Demo -c Release -- --validate-openapi-workflow configs/openapi-example.json configs/openapi-example-mapping.json
+dotnet run --project src/BolaDetector.Demo -c Release -- --validate-openapi-workflow configs/openapi-example.yaml configs/openapi-example-mapping.json
+```
+
+Izvještaj povezuje otkrivene operacije, potvrđena mapiranja, opisne ugovore parametara, pokrivenost politike i logički plan. Kod 0 označava validan tok, uključujući ishod `Incomplete` za nedostajuće kontekste ili mapiranje bez podobnih operacija. Kod 1 označava grešku, a 130 otkazivanje. Komanda radi lokalno i ne izvršava autorizacione testove. [Izvještaj faze 7.5](docs/implementation-v7-5-openapi-integration-and-validation.md)
+
 ## Ostali dijelovi šablona
 
 Glavni `BolaDetector.Api` ima MySQL/EF Core/Identity osnovu i nije potreban za demo. Za bazu i migracije:
