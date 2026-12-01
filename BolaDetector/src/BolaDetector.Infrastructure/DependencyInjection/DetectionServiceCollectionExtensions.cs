@@ -6,6 +6,13 @@ namespace BolaDetector.Infrastructure;
 
 public static class DetectionServiceCollectionExtensions
 {
+    public static IServiceCollection AddOpenApiVerificationPlanning(this IServiceCollection services)
+    {
+        services.AddOpenApiCoverageAnalysis();
+        services.TryAddSingleton<PlanOpenApiVerification>();
+        return services;
+    }
+
     public static IServiceCollection AddOpenApiCoverageAnalysis(this IServiceCollection services)
     {
         services.AddOpenApiAuthorizationMapping();

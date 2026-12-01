@@ -9,6 +9,36 @@ namespace BolaDetector.IntegrationTests;
 public class OpenApiInspectionIntegrationTests
 {
     [Test]
+    public async Task VerificationPlanningRegistration_ProjectsEquivalentCoverageWithoutExecutionServices()
+    {
+        using var provider = new ServiceCollection().AddOpenApiVerificationPlanning().BuildServiceProvider();
+        var inspector = provider.GetRequiredService<IOpenApiInspector>();
+        var discovery = provider.GetRequiredService<DiscoverOpenApi>();
+        var analyzer = provider.GetRequiredService<AnalyzeOpenApiCoverage>();
+        var planner = provider.GetRequiredService<PlanOpenApiVerification>();
+        var directory = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "BolaDetector.sln")))
+            directory = directory.Parent;
+        var configs = Path.Combine(directory!.FullName, "configs");
+        var (mapping, model) = await provider.GetRequiredService<IOpenApiMappingLoader>()
+            .LoadAsync(Path.Combine(configs, "openapi-example-mapping.json"), CancellationToken.None);
+        var json = discovery.Execute(await inspector.InspectFileAsync(Path.Combine(configs, "openapi-example.json")));
+        var yaml = discovery.Execute(await inspector.InspectFileAsync(Path.Combine(configs, "openapi-example.yaml")));
+        var coverage = analyzer.Execute(json, mapping, model);
+        var plan = planner.Execute(coverage);
+        var invalid = planner.Execute(analyzer.Execute(json, mapping with { Version = 999 }, model));
+
+        Assert.That(JsonSerializer.Serialize(planner.Execute(analyzer.Execute(yaml, mapping, model))), Is.EqualTo(JsonSerializer.Serialize(plan)));
+        Assert.That(plan.ExpectedAllowedRepresentedCaseCount, Is.EqualTo(coverage.ExpectedAllowedCaseCount));
+        Assert.That(plan.ExpectedDeniedRepresentedCaseCount, Is.EqualTo(coverage.ExpectedDeniedCaseCount));
+        Assert.That(coverage.ExpectedDeniedCaseCount, Is.EqualTo(2));
+        Assert.That(invalid.Cases, Is.Empty);
+        Assert.That(invalid.Diagnostics.Select(item => item.Code), Does.Contain("OM_VERSION"));
+        Assert.That(provider.GetService<IScenarioRequestExecutor>(), Is.Null);
+        Assert.That(provider.GetService<ITestCredentialProvider>(), Is.Null);
+    }
+
+    [Test]
     public async Task CoverageRegistration_ComposesLocalFixturesWithoutExecutionServices()
     {
         using var provider = new ServiceCollection().AddOpenApiCoverageAnalysis().BuildServiceProvider();

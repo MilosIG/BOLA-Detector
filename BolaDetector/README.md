@@ -258,6 +258,15 @@ Komanda lokalno validira mapiranje i model te prikazuje očekivane odluke po ope
 
 Analiza ne izvršava autorizacione testove i ne otkriva ranjivosti. [Izvještaj faze 7.4.1](docs/implementation-v7-4-1-authorization-policy-coverage.md)
 
+### Logički plan provjere autorizacije
+
+```powershell
+dotnet run --project src/BolaDetector.Demo -c Release -- --plan-openapi-verification configs/openapi-example.json configs/openapi-example-mapping.json
+dotnet run --project src/BolaDetector.Demo -c Release -- --plan-openapi-verification configs/openapi-example.yaml configs/openapi-example-mapping.json
+```
+
+Plan iz analize pokrivenosti preuzima očekivane odluke i opisuje cilj provjere i potrebne dokaze. Jedan zapis može predstavljati više logičkih slučajeva. Izlazni kod 0 označava uspješno planiranje, uključujući mapiranje bez podobnih operacija. Kod 1 označava neispravan ili nepotpun ulaz, a 130 otkazivanje. [Izvještaj faze 7.4.2](docs/implementation-v7-4-2-logical-verification-planning.md)
+
 ## Ostali dijelovi šablona
 
 Glavni `BolaDetector.Api` ima MySQL/EF Core/Identity osnovu i nije potreban za demo. Za bazu i migracije:

@@ -147,6 +147,51 @@ public class LocalRegressionTests
         Assert.That(listener.Pending(), Is.False);
     }
 
+    [Test]
+    public async Task Demo_WhenOpenApiVerificationPlanningIsSelected_ReportsEquivalentOfflinePlans()
+    {
+        const string command = "--plan-openapi-verification";
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var address = $"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}";
+        var directory = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "BolaDetector.sln")))
+            directory = directory.Parent;
+        var configs = Path.Combine(directory!.FullName, "configs");
+        var mapping = Path.Combine(configs, "openapi-example-mapping.json");
+        var jsonPath = Path.Combine(workspace.FullName, "fixture.json");
+        var yamlPath = Path.Combine(workspace.FullName, "fixture.yaml");
+        foreach (var path in new[] { jsonPath, yamlPath })
+        {
+            var fixture = await File.ReadAllTextAsync(Path.Combine(configs, "openapi-example" + Path.GetExtension(path)));
+            await File.WriteAllTextAsync(path, fixture.Replace("https://api.example.invalid/v1", address, StringComparison.Ordinal));
+        }
+
+        using var json = await InspectAsync(jsonPath, 0, command, mapping);
+        using var yaml = await InspectAsync(yamlPath, 0, command, mapping);
+        var plan = json.RootElement;
+        Assert.That(yaml.RootElement.GetRawText(), Is.EqualTo(plan.GetRawText()));
+        Assert.That(plan.GetProperty("Outcome").GetString(), Is.EqualTo("Planned"));
+        Assert.That(plan.GetProperty("EligibleOperationCount").GetInt32(), Is.EqualTo(1));
+        Assert.That(plan.GetProperty("LogicalVerificationCaseCount").GetInt32(), Is.EqualTo(3));
+        Assert.That(plan.GetProperty("RepresentedPolicyCaseCount").GetInt64(), Is.EqualTo(3));
+        Assert.That(plan.GetProperty("ExpectedAllowedRepresentedCaseCount").GetInt64(), Is.EqualTo(1));
+        Assert.That(plan.GetProperty("ExpectedDeniedRepresentedCaseCount").GetInt64(), Is.EqualTo(2));
+        Assert.That(plan.GetProperty("ExcludedOperations").EnumerateArray().Select(item => item.GetProperty("OperationKey").GetString()),
+            Is.EqualTo(new[] { "HEAD /documents/{documentId}", "POST /documents/{documentId}/attachments" }));
+        Assert.That(plan.GetProperty("Cases").EnumerateArray().Select(item => item.GetProperty("Id").GetString()).Distinct().Count(), Is.EqualTo(3));
+        Assert.That(plan.GetRawText(), Does.Not.Contain(address).And.Not.Contain("http://").And.Not.Contain("https://")
+            .And.Not.Contain("document-fixture").And.Not.Contain("env:").And.Not.Contain("StatusCode").And.Not.Contain("Request"));
+
+        var invalidPath = Path.Combine(workspace.FullName, "invalid-mapping.json");
+        await File.WriteAllTextAsync(invalidPath, """{"version":999}""");
+        using var invalid = await InspectAsync(jsonPath, 1, command, invalidPath);
+        Assert.That(invalid.RootElement.GetProperty("Outcome").GetString(), Is.EqualTo("Failed"));
+        Assert.That(invalid.RootElement.GetProperty("Cases").GetArrayLength(), Is.Zero);
+        Assert.That(invalid.RootElement.GetProperty("Diagnostics")[0].GetProperty("Code").GetString(), Is.EqualTo("OM_VERSION"));
+        Assert.That(listener.Pending(), Is.False);
+    }
+
     private async Task<JsonDocument> InspectAsync(string path, int exitCode, string command = "--inspect-openapi",
         params string[] additionalArguments)
     {

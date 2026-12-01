@@ -20,7 +20,10 @@ try
         return await OpenApiMappingDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
 
     if (args.FirstOrDefault() == "--analyze-openapi-coverage")
-        return await OpenApiMappingDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token, analyzeCoverage: true);
+        return await OpenApiMappingDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token, OpenApiMappingDemo.ReportKind.Coverage);
+
+    if (args.FirstOrDefault() == "--plan-openapi-verification")
+        return await OpenApiMappingDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token, OpenApiMappingDemo.ReportKind.VerificationPlan);
 
     if (args.FirstOrDefault() == "--document-sequence")
         return await DocumentSequenceDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
