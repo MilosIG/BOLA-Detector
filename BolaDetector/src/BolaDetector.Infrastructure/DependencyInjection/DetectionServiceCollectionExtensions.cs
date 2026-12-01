@@ -6,6 +6,13 @@ namespace BolaDetector.Infrastructure;
 
 public static class DetectionServiceCollectionExtensions
 {
+    public static IServiceCollection AddRecordedEvidenceArtifacts(this IServiceCollection services)
+    {
+        services.TryAddSingleton<ValidateRecordedEvidenceArtifact>();
+        services.TryAddSingleton<BuildRecordedEvidenceArtifact>();
+        return services;
+    }
+
     public static IServiceCollection AddOpenApiWorkflowValidation(this IServiceCollection services)
     {
         services.AddOpenApiVerificationPlanning();

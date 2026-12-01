@@ -14,4 +14,9 @@ public enum WriteEvidenceIssue { None, MissingObservation, ContextMismatch, Obse
 public sealed record RecordedWriteAssessment(WriteEvidenceSource Source, WriteObservationScope Scope, Guid ActorId,
     string ProtectedField, int OperationOrder, bool? ExpectedAllowed, int? StatusCode, string? LifecycleOutcome,
     bool BeforeAvailable, bool AfterAvailable,
-    WriteEvidenceIssue Issue, RecordedWriteEvidence StateEvidence, FindingAnalysis Finding);
+    WriteEvidenceIssue Issue, RecordedWriteEvidence StateEvidence, FindingAnalysis Finding)
+{
+    internal int? BeforeOrder { get; init; }
+    internal int? AfterOrder { get; init; }
+    internal bool? Isolated { get; init; }
+}

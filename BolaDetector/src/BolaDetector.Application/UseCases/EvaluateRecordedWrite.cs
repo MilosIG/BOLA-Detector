@@ -19,7 +19,12 @@ public sealed class EvaluateRecordedWrite(IAuthorizationOracle authorization, IR
             ? preparer.Prepare(scope.Resource.Id, before!.Snapshot, after!.Snapshot, protectedField, intendedValue)
             : RecordedWriteEvidence.Unavailable;
         return Assess(operation, synthetic ? WriteEvidenceSource.Synthetic : WriteEvidenceSource.Recorded,
-            protectedField, null, beforeAvailable, afterAvailable, issue, evidence);
+            protectedField, null, beforeAvailable, afterAvailable, issue, evidence) with
+        {
+            BeforeOrder = before?.Order,
+            AfterOrder = after?.Order,
+            Isolated = operation.Isolated
+        };
     }
 
     public RecordedWriteAssessment FromLifecycle(RelatedResourceResult lifecycle, string logicalResource, int updateOrder,
@@ -69,7 +74,12 @@ public sealed class EvaluateRecordedWrite(IAuthorizationOracle authorization, IR
                 : RecordedWriteEvidence.OtherChange;
         }
         return Assess(operation, WriteEvidenceSource.AuthorizedLifecycle,
-            "value", index >= 0 ? events[index].Outcome : null, beforeAvailable, afterAvailable, issue, evidence);
+            "value", index >= 0 ? events[index].Outcome : null, beforeAvailable, afterAvailable, issue, evidence) with
+        {
+            BeforeOrder = before?.Order,
+            AfterOrder = after?.Order,
+            Isolated = operation.Isolated
+        };
     }
 
     private static RelatedResourceSnapshot? GetObservation(TrackedRelatedResource tracked, RelatedResourceEvent entry) =>

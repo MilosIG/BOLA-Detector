@@ -16,4 +16,9 @@ public sealed record RecordedDeleteOperation(WriteObservationScope Scope, TestId
 public sealed record RecordedDeleteAssessment(DeleteEvidenceSource Source, WriteObservationScope Scope, Guid ActorId,
     int OperationOrder, bool? ExpectedAllowed, int? StatusCode, string? LifecycleOutcome,
     bool BeforeAvailable, bool AfterAvailable, bool BaselineVerified, DeleteResultingState ResultingState,
-    WriteEvidenceIssue Issue, RecordedDeleteEvidence StateEvidence, FindingAnalysis Finding);
+    WriteEvidenceIssue Issue, RecordedDeleteEvidence StateEvidence, FindingAnalysis Finding)
+{
+    internal int? BeforeOrder { get; init; }
+    internal int? AfterOrder { get; init; }
+    internal bool? Isolated { get; init; }
+}

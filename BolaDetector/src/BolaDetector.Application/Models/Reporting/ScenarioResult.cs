@@ -4,4 +4,9 @@ namespace BolaDetector.Application;
 
 public record ScenarioResult(string ScenarioName, string TestUser, string ResourceId,
     string Method, string Path, bool ExpectedAllowed, ResponseObservation Response,
-    FindingVerdict Verdict, string Explanation, string Evidence);
+    FindingVerdict Verdict, string Explanation, string Evidence)
+{
+    internal ReadEvidence? PreparedEvidence { get; init; }
+
+    public ScenarioResult WithReadEvidence(ReadEvidence evidence) => this with { PreparedEvidence = evidence };
+}

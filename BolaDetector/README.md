@@ -276,6 +276,14 @@ dotnet run --project src/BolaDetector.Demo -c Release -- --validate-openapi-work
 
 Izvještaj povezuje otkrivene operacije, potvrđena mapiranja, opisne ugovore parametara, pokrivenost politike i logički plan. Kod 0 označava validan tok, uključujući ishod `Incomplete` za nedostajuće kontekste ili mapiranje bez podobnih operacija. Kod 1 označava grešku, a 130 otkazivanje. Komanda radi lokalno i ne izvršava autorizacione testove. [Izvještaj faze 7.5](docs/implementation-v7-5-openapi-integration-and-validation.md)
 
+### Artefakt zabilježenih dokaza
+
+```powershell
+dotnet run --project src/BolaDetector.Demo -c Release -- --replay-artifact-demo
+```
+
+Demonstracija lokalno prikazuje verzionisane artefakte za Read, Write i Delete, uključujući nepotpun dokaz i odbijanje nepodržane verzije. Artefakt čuva zabilježenu klasifikaciju, porijeklo i tipizirane dokaze. Formiranje artefakta ne reprodukuje ranjivost niti šalje zahtjeve. [Izvještaj faze 8.1](docs/implementation-v8-1-replay-artifact-modeling.md)
+
 ## Ostali dijelovi šablona
 
 Glavni `BolaDetector.Api` ima MySQL/EF Core/Identity osnovu i nije potreban za demo. Za bazu i migracije:

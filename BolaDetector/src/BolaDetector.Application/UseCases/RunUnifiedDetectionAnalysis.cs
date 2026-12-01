@@ -21,9 +21,10 @@ public sealed class RunUnifiedDetectionAnalysis(EvaluateRecordedWrite writes, Ev
     {
         ReadAssessmentInput read => IncludeRead(read),
         WriteAssessmentInput { Operation: not null } write => IncludeWrite(write.Id,
-            writes.FromSnapshots(write.Operation, write.Before, write.After, write.ProtectedField, write.IntendedValue, write.Synthetic)),
+            writes.FromSnapshots(write.Operation, write.Before, write.After, write.ProtectedField, write.IntendedValue, write.Synthetic),
+            write.Operation.Rule),
         DeleteAssessmentInput { Operation: not null } delete => IncludeDelete(delete.Id,
-            deletes.FromObservations(delete.Operation, delete.Before, delete.After, delete.Synthetic)),
+            deletes.FromObservations(delete.Operation, delete.Before, delete.After, delete.Synthetic), delete.Operation.Rule),
         LifecycleWriteAssessmentInput { Lifecycle: not null } write => EvaluateLifecycleWrite(write),
         LifecycleDeleteAssessmentInput { Lifecycle: not null } delete => EvaluateLifecycleDelete(delete),
         _ => throw new ArgumentException("The assessment type or its required input is unsupported.", nameof(input))
@@ -43,7 +44,7 @@ public sealed class RunUnifiedDetectionAnalysis(EvaluateRecordedWrite writes, Ev
         var source = LifecycleSource(input.Origin);
         var assessment = writes.FromLifecycle(input.Lifecycle, input.Resource, input.UpdateOrder,
             input.Owner, input.Organization, input.Rule, input.IntendedValue, input.Isolated);
-        return IncludeWrite(input.Id, assessment, source, input.Lifecycle.HasUnresolvedCleanup);
+        return IncludeWrite(input.Id, assessment, input.Rule, source, input.Lifecycle.HasUnresolvedCleanup);
     }
 
     private UnifiedAssessment EvaluateLifecycleDelete(LifecycleDeleteAssessmentInput input)
@@ -52,7 +53,7 @@ public sealed class RunUnifiedDetectionAnalysis(EvaluateRecordedWrite writes, Ev
         var assessment = deletes.FromLifecycle(input.Lifecycle, input.Resource, input.DeleteOrder, input.Owner,
             input.Organization, input.Rule, source == AssessmentSource.AuthorizedHttpLifecycle
                 ? DeleteEvidenceSource.AuthorizedHttpLifecycle : DeleteEvidenceSource.AuthorizedInMemoryLifecycle, input.Isolated);
-        return IncludeDelete(input.Id, assessment, input.Lifecycle.HasUnresolvedCleanup);
+        return IncludeDelete(input.Id, assessment, input.Rule, input.Lifecycle.HasUnresolvedCleanup);
     }
 
     private static AssessmentSource LifecycleSource(LifecycleObservationOrigin origin) => origin switch
@@ -62,13 +63,14 @@ public sealed class RunUnifiedDetectionAnalysis(EvaluateRecordedWrite writes, Ev
         _ => throw new ArgumentOutOfRangeException(nameof(origin))
     };
 
-    private static UnifiedAssessment IncludeWrite(string id, RecordedWriteAssessment assessment,
+    private static UnifiedAssessment IncludeWrite(string id, RecordedWriteAssessment assessment, AccessRule? rule,
         AssessmentSource? lifecycleSource = null, bool? unresolvedCleanup = null) =>
         new(id, AssessmentOperation.Write, lifecycleSource ?? (assessment.Source == WriteEvidenceSource.Synthetic
             ? AssessmentSource.Synthetic : AssessmentSource.Recorded), assessment.Finding,
-            executionId: assessment.Scope.ExecutionId, write: assessment, unresolvedCleanup: unresolvedCleanup);
+            executionId: assessment.Scope.ExecutionId, write: assessment, unresolvedCleanup: unresolvedCleanup, recordedRule: rule);
 
-    private static UnifiedAssessment IncludeDelete(string id, RecordedDeleteAssessment assessment, bool? unresolvedCleanup = null) =>
+    private static UnifiedAssessment IncludeDelete(string id, RecordedDeleteAssessment assessment, AccessRule? rule,
+        bool? unresolvedCleanup = null) =>
         new(id, AssessmentOperation.Delete, assessment.Source switch
         {
             DeleteEvidenceSource.Synthetic => AssessmentSource.Synthetic,
@@ -76,5 +78,5 @@ public sealed class RunUnifiedDetectionAnalysis(EvaluateRecordedWrite writes, Ev
             DeleteEvidenceSource.AuthorizedInMemoryLifecycle => AssessmentSource.AuthorizedInMemoryLifecycle,
             DeleteEvidenceSource.AuthorizedHttpLifecycle => AssessmentSource.AuthorizedHttpLifecycle,
             _ => throw new ArgumentOutOfRangeException(nameof(assessment))
-        }, assessment.Finding, executionId: assessment.Scope.ExecutionId, delete: assessment, unresolvedCleanup: unresolvedCleanup);
+        }, assessment.Finding, executionId: assessment.Scope.ExecutionId, delete: assessment, unresolvedCleanup: unresolvedCleanup, recordedRule: rule);
 }

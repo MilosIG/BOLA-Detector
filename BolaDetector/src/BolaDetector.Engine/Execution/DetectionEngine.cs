@@ -24,7 +24,7 @@ public sealed class DetectionEngine(IScenarioRequestExecutor requests, IReadEvid
             baseline.Observation.Error ?? actual.Observation.Error);
         var result = new ScenarioResult(scenario.Name, scenario.TestUserName ?? identity.Id.ToString(), resource.Id,
             operation.Method, actual.Path, scenario.ExpectedAllowed, actual.Observation,
-            analysis.Verdict, analysis.Explanation, analysis.Evidence);
+            analysis.Verdict, analysis.Explanation, analysis.Evidence).WithReadEvidence(evidence);
         var id = Guid.NewGuid();
         return new TestExecution(id, scenario.Id,
             actual.Observation.Error is null && baseline.Observation.Error is null ? ExecutionStatus.Completed : ExecutionStatus.Failed, started)

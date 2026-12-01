@@ -25,7 +25,8 @@ public sealed class UnifiedAssessment
 {
     internal UnifiedAssessment(string id, AssessmentOperation operation, AssessmentSource source, FindingAnalysis finding,
         Guid? scenarioId = null, Guid? executionId = null, ScenarioResult? read = null,
-        RecordedWriteAssessment? write = null, RecordedDeleteAssessment? delete = null, bool? unresolvedCleanup = null)
+        RecordedWriteAssessment? write = null, RecordedDeleteAssessment? delete = null, bool? unresolvedCleanup = null,
+        AccessRule? recordedRule = null)
     {
         Id = id;
         Operation = operation;
@@ -37,6 +38,7 @@ public sealed class UnifiedAssessment
         Write = write;
         Delete = delete;
         HasUnresolvedCleanup = unresolvedCleanup;
+        RecordedRule = recordedRule;
     }
 
     public string Id { get; }
@@ -54,6 +56,7 @@ public sealed class UnifiedAssessment
     public bool? ExpectedAllowed => Read?.ExpectedAllowed ?? Write?.ExpectedAllowed ?? Delete?.ExpectedAllowed;
     public WriteEvidenceIssue? EvidenceIssue => Write?.Issue ?? Delete?.Issue;
     public bool? HasUnresolvedCleanup { get; }
+    internal AccessRule? RecordedRule { get; }
 }
 
 public sealed record AssessmentCount(AssessmentOperation Operation, AssessmentSource Source, FindingVerdict Verdict, int Count);

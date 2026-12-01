@@ -55,11 +55,12 @@ internal static class UnifiedDetectionDemo
         return 0;
     }
 
-    private static IEnumerable<DetectionAssessmentInput> Fixtures()
+    internal static IEnumerable<DetectionAssessmentInput> Fixtures()
     {
         var finding = FindingAnalyzer.AnalyzeRead(true, 200, true, true, null, null);
         yield return new ReadAssessmentInput("synthetic-read", new ScenarioResult("Owner read", "owner", "doc-example",
-            "GET", "/documents/doc-example", true, new(200, 0, null), finding.Verdict, finding.Explanation, finding.Evidence),
+            "GET", "/documents/doc-example", true, new(200, 0, null), finding.Verdict, finding.Explanation, finding.Evidence)
+            .WithReadEvidence(new(true, true, null)),
             AssessmentSource.Synthetic);
 
         var scope = new WriteObservationScope(new("00000000-0000-0000-0000-000000000004"), "attachment",

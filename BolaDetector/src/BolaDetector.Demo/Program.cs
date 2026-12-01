@@ -46,6 +46,9 @@ try
     if (args.FirstOrDefault() == "--unified-detection-analysis")
         return await UnifiedDetectionDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
 
+    if (args.FirstOrDefault() == "--replay-artifact-demo")
+        return ReplayArtifactDemo.Run(args.Skip(1).ToArray(), cancellation.Token);
+
     if (args.FirstOrDefault() == "--evaluate-detection")
         return await DetectionEvaluationDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
 

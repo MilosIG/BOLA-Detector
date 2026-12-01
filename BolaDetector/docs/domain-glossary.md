@@ -28,7 +28,7 @@ dokazi predstavljaju opaženo ponašanje. Klasifikator poredi te dvije strane.
 | Greška konfiguracije | Stabilan kod, putanja i sigurna poruka o neispravnom ulazu | Ulazna granica, `ConfigurationValidationError`, `ConfigurationValidationException` |
 | Ulazna konfiguracija | Deserijalizovani ili programski sastavljen DTO s listama koje pozivalac može uređivati između pokretanja | Application i Infrastructure, `DetectionConfiguration`, `JsonDetectionConfigurationLoader` |
 | Validirani snimak konfiguracije | Nepromjenljiv skup parametara, identiteta, operacija, resursa, pravila i zaštićenih polja za jedno izvršavanje | Application, `ValidatedDetectionConfiguration.Create`, `RunDetection`, portovi za generisanje i izvršavanje |
-| Artefakt reprodukcije | Predviđeni zapis sanitizovanih zahtjeva i preduslova | Model, `ReplayArtifact`. Trenutno nema izvršnog toka za ovaj tip. |
+| Artefakt zabilježenih dokaza | Verzionisani opis postojeće procjene, pripremljenih dokaza i dostupnog redoslijeda opažanja | Application, `RecordedEvidenceArtifact`. Izvorna klasifikacija i porijeklo ostaju dio zapisa. |
 | Testni dokument | Sintetički objekat zasebnog lokalnog REST API-ja | Testni API, `TestDocument`, `TestDocumentStore` |
 | Sekvenca dokumenata | Uređeni autorizovani koraci nad privremenim lokalnim dokumentima | Application, `DocumentSequence`, `DocumentStep` |
 | Logički resurs sekvence | Ime koje Create povezuje s generisanim ID-em u jednom izvršavanju | Application i Engine, `DocumentStep.Resource`, `DocumentSequenceExecutor` |

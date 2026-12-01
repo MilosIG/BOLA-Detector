@@ -81,7 +81,12 @@ public sealed class EvaluateRecordedDelete(IAuthorizationOracle authorization)
         var finding = FindingAnalyzer.AnalyzeRecordedDelete(allowed, operation.StatusCode,
             issue == WriteEvidenceIssue.None ? evidence : RecordedDeleteEvidence.Unavailable);
         return new(source, scope, operation.Actor.Id, operation.Order, allowed, operation.StatusCode, lifecycleOutcome,
-            IsAvailable(before), IsAvailable(after), baseline, state, issue, evidence, finding);
+            IsAvailable(before), IsAvailable(after), baseline, state, issue, evidence, finding)
+        {
+            BeforeOrder = before?.Order,
+            AfterOrder = after?.Order,
+            Isolated = operation.Isolated
+        };
     }
 
     private static bool IsAvailable(ScopedDeleteObservation? observation) =>

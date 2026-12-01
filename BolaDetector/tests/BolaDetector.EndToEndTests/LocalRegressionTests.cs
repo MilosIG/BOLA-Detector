@@ -244,6 +244,36 @@ public class LocalRegressionTests
             root.GetProperty("Diagnostics").EnumerateArray().Select(item => item.GetProperty("Code").GetString());
     }
 
+    [Test]
+    public async Task Demo_WhenArtifactModelingIsSelected_PrintsStableSanitizedEvidence()
+    {
+        var first = await RunArtifactDemoAsync();
+        Assert.That(await RunArtifactDemoAsync(), Is.EqualTo(first));
+        using var report = JsonDocument.Parse(first);
+        var artifacts = report.RootElement.GetProperty("Results").EnumerateArray()
+            .Select(result => result.GetProperty("Artifact")).ToArray();
+        Assert.That(artifacts.Select(item => item.GetProperty("Operation").GetString()), Is.EqualTo(new[] { "Read", "Write", "Delete", "Delete" }));
+        Assert.That(artifacts.Select(item => item.GetProperty("Source").GetString()), Is.EqualTo(new[] { "Synthetic", "Synthetic", "Recorded", "Synthetic" }));
+        Assert.That(artifacts.Select(item => item.GetProperty("Evidence").GetProperty("Category").GetString()),
+            Is.EqualTo(new[] { "Read", "Write", "Delete", "Delete" }));
+        Assert.That(artifacts.All(item => !item.GetProperty("HasSequence").GetBoolean()), Is.True);
+        Assert.That(artifacts[2].GetProperty("Evidence").GetProperty("ResultingState").GetString(), Is.EqualTo("VerifiedAbsent"));
+        Assert.That(artifacts[3].GetProperty("Limitations").EnumerateArray().Select(item => item.GetString()),
+            Does.Contain("ObservationWindowIncomplete"));
+        Assert.That(report.RootElement.GetProperty("UnsupportedVersion").GetProperty("Diagnostics")[0].GetProperty("Code").GetString(),
+            Is.EqualTo("RA_VERSION"));
+        Assert.That(first, Does.Not.Contain("attachment-example").And.Not.Contain("doc-example").And.Not.Contain("/documents")
+            .And.Not.Contain("ActorId").And.Not.Contain("Credential").And.Not.Contain("SanitizedRequests"));
+
+        async Task<string> RunArtifactDemoAsync()
+        {
+            await using var demo = await TestProcess.StartAsync("src", "BolaDetector.Demo", workspace.FullName, ["--replay-artifact-demo"]);
+            Assert.That(await demo.WaitForExitAsync(), Is.Zero, demo.Diagnostics);
+            Assert.That(demo.StandardError, Is.Empty, demo.Diagnostics);
+            return demo.StandardOutput;
+        }
+    }
+
     private async Task<JsonDocument> InspectAsync(string path, int exitCode, string command = "--inspect-openapi",
         params string[] additionalArguments)
     {
