@@ -6,6 +6,14 @@ namespace BolaDetector.Infrastructure;
 
 public static class DetectionServiceCollectionExtensions
 {
+    public static IServiceCollection AddRecordedEvidenceArtifactPersistence(this IServiceCollection services)
+    {
+        services.AddRecordedEvidenceArtifacts();
+        services.TryAddSingleton<IRecordedEvidenceArtifactStore, LocalRecordedEvidenceArtifactStore>();
+        services.TryAddSingleton<PersistRecordedEvidenceArtifact>();
+        return services;
+    }
+
     public static IServiceCollection AddRecordedEvidenceArtifacts(this IServiceCollection services)
     {
         services.TryAddSingleton<ValidateRecordedEvidenceArtifact>();

@@ -274,6 +274,26 @@ public class LocalRegressionTests
         }
     }
 
+    [Test]
+    public async Task Demo_WhenArtifactPersistenceIsSelected_RoundTripsFixturesAndRejectsInvalidFiles()
+    {
+        await using var demo = await TestProcess.StartAsync("src", "BolaDetector.Demo", workspace.FullName, ["--replay-artifact-persistence-demo"]);
+        Assert.That(await demo.WaitForExitAsync(), Is.Zero, demo.Diagnostics);
+        Assert.That(demo.StandardError, Is.Empty, demo.Diagnostics);
+        using var output = JsonDocument.Parse(demo.StandardOutput);
+        var roundTrips = output.RootElement.GetProperty("RoundTrips").EnumerateArray().ToDictionary(item => item.GetProperty("Assessment").GetString()!);
+        Assert.That(roundTrips, Has.Count.EqualTo(6));
+        Assert.That(roundTrips.Values.All(item => item.GetProperty("Preserved").GetBoolean() && item.GetProperty("Deterministic").GetBoolean()), Is.True);
+        Assert.That(roundTrips["synthetic-confirmed"].GetProperty("Verdict").GetString(), Is.EqualTo("ConfirmedViolation"));
+        Assert.That(roundTrips["synthetic-confirmed"].GetProperty("Source").GetString(), Is.EqualTo("Synthetic"));
+        Assert.That(roundTrips["delete-missing-baseline"].GetProperty("Verdict").GetString(), Is.EqualTo("LimitedVerification"));
+        Assert.That(roundTrips["prepared-lifecycle"].GetProperty("HasSequence").GetBoolean(), Is.True);
+        var rejections = output.RootElement.GetProperty("Rejections").EnumerateArray().ToArray();
+        Assert.That(rejections.All(item => item.GetProperty("RejectedAsExpected").GetBoolean()), Is.True);
+        Assert.That(rejections.Select(item => item.GetProperty("DiagnosticCodes")[0].GetString()),
+            Is.EqualTo(new[] { "RA_VERSION", "RA_ID", "RA_JSON" }));
+    }
+
     private async Task<JsonDocument> InspectAsync(string path, int exitCode, string command = "--inspect-openapi",
         params string[] additionalArguments)
     {

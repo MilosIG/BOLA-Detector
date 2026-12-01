@@ -16,10 +16,7 @@ internal static class ReplayArtifactDemo
         cancellationToken.ThrowIfCancellationRequested();
 
         using var provider = new ServiceCollection().AddUnifiedDetectionAnalysis().AddRecordedEvidenceArtifacts().BuildServiceProvider();
-        var fixtures = UnifiedDetectionDemo.Fixtures().ToDictionary(item => item.Id, StringComparer.Ordinal);
-        var recorded = (DeleteAssessmentInput)fixtures["permitted-delete"];
-        var report = provider.GetRequiredService<RunUnifiedDetectionAnalysis>().Execute("artifact-demo",
-            [fixtures["synthetic-read"], fixtures["permitted-write"], recorded with { Synthetic = false }, fixtures["delete-missing-baseline"]]);
+        var report = provider.GetRequiredService<RunUnifiedDetectionAnalysis>().Execute("artifact-demo", Fixtures());
         var builder = provider.GetRequiredService<BuildRecordedEvidenceArtifact>();
         var results = report.Assessments.Select(assessment => builder.Execute(assessment)).ToArray();
         var rejected = builder.Execute(report.Assessments[0], version: 999);
@@ -52,5 +49,12 @@ internal static class ReplayArtifactDemo
             UnsupportedVersion = rejected
         }, options));
         return results.All(result => result.Succeeded) && rejected.Diagnostics is [{ Code: "RA_VERSION" }] ? 0 : 1;
+    }
+
+    internal static DetectionAssessmentInput[] Fixtures()
+    {
+        var fixtures = UnifiedDetectionDemo.Fixtures().ToDictionary(item => item.Id, StringComparer.Ordinal);
+        var recorded = (DeleteAssessmentInput)fixtures["permitted-delete"];
+        return [fixtures["synthetic-read"], fixtures["permitted-write"], recorded with { Synthetic = false }, fixtures["delete-missing-baseline"]];
     }
 }
