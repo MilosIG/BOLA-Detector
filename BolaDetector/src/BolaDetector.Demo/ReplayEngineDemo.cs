@@ -9,7 +9,7 @@ namespace BolaDetector.Demo;
 
 internal static class ReplayEngineDemo
 {
-    internal static async Task<int> RunAsync(string[] args, CancellationToken token)
+    internal static async Task<int> RunAsync(string[] args, CancellationToken token, bool compare = false)
     {
         if (args.Length != 0)
             throw new ArgumentException("The reanalysis demonstration takes no arguments.", nameof(args));
@@ -25,7 +25,17 @@ internal static class ReplayEngineDemo
             "/documents/fixture-id", true, new(200, 17, null), FindingVerdict.NoViolationObserved,
             "Historical assessment", "Typed comparison is absent."), AssessmentSource.Synthetic);
         var lifecycle = fixtures.OfType<LifecycleDeleteAssessmentInput>().Single();
-        var report = analysis.Execute("reanalysis-demo", [.. fixtures, legacy]);
+        var inputs = fixtures.Append(legacy);
+        if (compare)
+        {
+            var readFixture = (ReadAssessmentInput)fixtures[0];
+            inputs = inputs.Append(readFixture with
+            {
+                Id = "synthetic-intentional-mismatch",
+                Result = readFixture.Result with { Verdict = FindingVerdict.ConfirmedViolation }
+            });
+        }
+        var report = analysis.Execute("reanalysis-demo", inputs);
         var options = new JsonSerializerOptions { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
         var built = report.Assessments.ToDictionary(assessment => assessment.Id,
             assessment => builder.Execute(assessment, assessment.Id == lifecycle.Id ? lifecycle.Lifecycle : null), StringComparer.Ordinal);
@@ -42,6 +52,34 @@ internal static class ReplayEngineDemo
             : reanalysis.Execute(read, token);
         var persistedEquivalent = persisted.Outcome == ReanalysisOutcome.Calculated &&
             JsonSerializer.Serialize(persisted, options) == JsonSerializer.Serialize(byId[lifecycle.Id], options);
+
+        if (compare)
+        {
+            var comparison = provider.GetRequiredService<CompareReplayResults>();
+            var batch = comparison.CompareBatch([.. results, invalidInput]);
+            var repeated = comparison.CompareBatch([.. report.Assessments.Select(assessment => independent[assessment.Id]), invalidInput]);
+            var comparisonDeterministic = JsonSerializer.Serialize(batch, options) == JsonSerializer.Serialize(repeated, options);
+            var persistedComparison = comparison.Compare(persisted);
+            var comparisonEquivalent = persistedEquivalent && JsonSerializer.Serialize(persistedComparison, options) ==
+                JsonSerializer.Serialize(comparison.Compare(byId[lifecycle.Id]), options);
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                Fixture = "Synthetic assessments and prepared recorded evidence, including an intentional synthetic mismatch",
+                Batch = batch,
+                Persisted = persistedComparison,
+                Deterministic = comparisonDeterministic,
+                PersistedEquivalent = comparisonEquivalent
+            }, options));
+            return comparisonDeterministic && comparisonEquivalent &&
+                batch.Summary is { TotalSubmittedEntryCount: 9, MatchCount: 6, MismatchCount: 1, UnavailableCount: 1, InvalidInputCount: 1 } &&
+                batch.Entries.Single(entry => entry.Outcome == ReplayComparisonOutcome.Mismatch) is
+                {
+                    Artifact: { AssessmentId: "synthetic-intentional-mismatch", Source: AssessmentSource.Synthetic },
+                    OriginalVerdict: FindingVerdict.ConfirmedViolation, CalculatedVerdict: FindingVerdict.NoViolationObserved
+                } &&
+                batch.Entries.Single(entry => entry.Outcome == ReplayComparisonOutcome.Unavailable).Diagnostics is [{ Code: "RE_INPUT_MISSING" }] &&
+                batch.Entries[^1].Diagnostics is [{ Code: "RA_ID" }] ? 0 : 1;
+        }
 
         Console.WriteLine(JsonSerializer.Serialize(new
         {

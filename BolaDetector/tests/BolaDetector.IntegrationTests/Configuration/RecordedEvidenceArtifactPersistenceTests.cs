@@ -29,6 +29,27 @@ public class RecordedEvidenceArtifactPersistenceTests
     }
 
     [Test]
+    public async Task Comparison_ProducesEquivalentEntriesForPersistedAndInMemoryArtifacts()
+    {
+        var artifact = ReadArtifact();
+        var file = Location("comparison.json");
+        var replay = provider.GetRequiredService<ReanalyzeRecordedEvidence>();
+        var comparison = provider.GetRequiredService<CompareReplayResults>();
+        Assert.That((await persistence.SaveAsync(artifact, file)).Succeeded, Is.True);
+        var baseline = await File.ReadAllBytesAsync(file);
+        var loaded = replay.Execute(await persistence.LoadAsync(file));
+        var original = replay.Execute(artifact);
+        var report = comparison.CompareBatch([original, loaded]);
+
+        Assert.That(report.Summary.MatchCount, Is.EqualTo(2));
+        Assert.That(report.Summary.TotalSubmittedEntryCount, Is.EqualTo(2));
+        Assert.That(report.Entries.Select(item => item.Artifact!.Id).Distinct().Single(), Is.EqualTo(artifact.Id));
+        Assert.That(report.Entries.Select(item => item.CalculatedVerdict), Is.All.EqualTo(FindingVerdict.ConfirmedViolation));
+        Assert.That(report.BySource.Single().Source, Is.EqualTo(AssessmentSource.Synthetic));
+        Assert.That(await File.ReadAllBytesAsync(file), Is.EqualTo(baseline));
+    }
+
+    [Test]
     public async Task RoundTrip_PreservesTypedEvidenceAndCanonicalBytes()
     {
         var original = ReadArtifact();

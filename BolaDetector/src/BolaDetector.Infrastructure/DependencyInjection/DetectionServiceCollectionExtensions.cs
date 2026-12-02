@@ -19,6 +19,7 @@ public static class DetectionServiceCollectionExtensions
         services.TryAddSingleton<ValidateRecordedEvidenceArtifact>();
         services.TryAddSingleton<BuildRecordedEvidenceArtifact>();
         services.TryAddSingleton<ReanalyzeRecordedEvidence>();
+        services.TryAddSingleton<CompareReplayResults>();
         return services;
     }
 

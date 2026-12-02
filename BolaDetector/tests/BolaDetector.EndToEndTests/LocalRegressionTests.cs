@@ -328,6 +328,35 @@ public class LocalRegressionTests
         }
     }
 
+    [Test]
+    public async Task Demo_WhenReplayComparisonIsSelected_ReportsOfflineConsistencyAndIntentionalMismatch()
+    {
+        await using var demo = await TestProcess.StartAsync("src", "BolaDetector.Demo", workspace.FullName, ["--replay-comparison-demo"]);
+        Assert.That(await demo.WaitForExitAsync(), Is.Zero, demo.Diagnostics);
+        Assert.That(demo.StandardError, Is.Empty, demo.Diagnostics);
+        using var output = JsonDocument.Parse(demo.StandardOutput);
+        var root = output.RootElement;
+        var batch = root.GetProperty("Batch");
+        var summary = batch.GetProperty("Summary");
+        Assert.That(summary.GetProperty("TotalSubmittedEntryCount").GetInt32(), Is.EqualTo(9));
+        Assert.That(summary.GetProperty("MatchCount").GetInt32(), Is.EqualTo(6));
+        Assert.That(summary.GetProperty("VerdictAgreementRate").GetDecimal(), Is.EqualTo(0.857143m));
+        Assert.That(summary.GetProperty("ReanalysisCoverage").GetDecimal(), Is.EqualTo(0.875m));
+        Assert.That(summary.GetProperty("OverallMatchingProportion").GetDecimal(), Is.EqualTo(0.666667m));
+        var entries = batch.GetProperty("Entries").EnumerateArray().ToArray();
+        var mismatch = entries.Single(entry => entry.GetProperty("Outcome").GetString() == "Mismatch");
+        Assert.That(mismatch.GetProperty("OriginalVerdict").GetString(), Is.EqualTo("ConfirmedViolation"));
+        Assert.That(mismatch.GetProperty("CalculatedVerdict").GetString(), Is.EqualTo("NoViolationObserved"));
+        Assert.That(mismatch.GetProperty("Artifact").GetProperty("Source").GetString(), Is.EqualTo("Synthetic"));
+        Assert.That(batch.GetProperty("TransitionMatrix").GetProperty("Rows")[2].GetProperty("Counts")[0].GetInt32(), Is.EqualTo(1));
+        Assert.That(batch.GetProperty("BySource").EnumerateArray().Select(item => item.GetProperty("Source").GetString()),
+            Is.EqualTo(new[] { "Synthetic", "Recorded", "AuthorizedInMemoryLifecycle" }));
+        Assert.That(entries[^1].GetProperty("Diagnostics")[0].GetProperty("Code").GetString(), Is.EqualTo("RA_ID"));
+        Assert.That(root.GetProperty("Persisted").GetProperty("Artifact").GetProperty("Sequence").GetProperty("Steps").GetArrayLength(), Is.EqualTo(3));
+        Assert.That(root.GetProperty("Deterministic").GetBoolean(), Is.True);
+        Assert.That(root.GetProperty("PersistedEquivalent").GetBoolean(), Is.True);
+    }
+
     private async Task<JsonDocument> InspectAsync(string path, int exitCode, string command = "--inspect-openapi",
         params string[] additionalArguments)
     {
