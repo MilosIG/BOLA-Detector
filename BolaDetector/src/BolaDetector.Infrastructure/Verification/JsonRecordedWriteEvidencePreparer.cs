@@ -19,7 +19,7 @@ public sealed class JsonRecordedWriteEvidencePreparer : IRecordedWriteEvidencePr
                 !final.TryGetPropertyValue(protectedField, out var finalValue))
                 return RecordedWriteEvidence.Unavailable;
 
-            var intended = ParseValue(intendedValue);
+            var intended = EvidenceJson.Parse(intendedValue);
             if (!JsonNode.DeepEquals(initialValue, intended) && JsonNode.DeepEquals(finalValue, intended))
                 return RecordedWriteEvidence.IntendedChange;
 
@@ -37,24 +37,6 @@ public sealed class JsonRecordedWriteEvidencePreparer : IRecordedWriteEvidencePr
 
     private static JsonObject? ReadState(ResourceSnapshot snapshot, string resourceId) =>
         snapshot.IsReadable && snapshot.Content is not null && snapshot.ResourceId == resourceId
-            ? ParseValue(snapshot.Content) as JsonObject
+            ? EvidenceJson.Parse(snapshot.Content) as JsonObject
             : null;
-
-    private static JsonNode? ParseValue(string content)
-    {
-        var value = JsonNode.Parse(content);
-        ValidateProperties(value);
-        return value;
-    }
-
-    // Materialize objects before comparison so duplicate keys make evidence unusable.
-    private static void ValidateProperties(JsonNode? node)
-    {
-        if (node is JsonObject obj)
-            foreach (var property in obj)
-                ValidateProperties(property.Value);
-        else if (node is JsonArray array)
-            foreach (var element in array)
-                ValidateProperties(element);
-    }
 }

@@ -8,5 +8,7 @@ public record ScenarioResult(string ScenarioName, string TestUser, string Resour
 {
     internal ReadEvidence? PreparedEvidence { get; init; }
 
+    public ReadEvidenceDetails? ReadEvidence => PreparedEvidence?.Details;
+
     public ScenarioResult WithReadEvidence(ReadEvidence evidence) => this with { PreparedEvidence = evidence };
 }

@@ -25,6 +25,9 @@ try
     if (args.FirstOrDefault() == "--plan-openapi-verification")
         return await OpenApiMappingDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token, OpenApiMappingDemo.ReportKind.VerificationPlan);
 
+    if (args.FirstOrDefault() == "--read-evidence-improvements-demo")
+        return ReadEvidenceImprovementsDemo.Run(args.Skip(1).ToArray(), cancellation.Token);
+
     if (args.FirstOrDefault() == "--openapi-read-integration-demo")
         return await OpenApiOwnerReadDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
 

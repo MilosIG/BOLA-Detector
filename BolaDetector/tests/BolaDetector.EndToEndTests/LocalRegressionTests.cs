@@ -787,6 +787,23 @@ public class LocalRegressionTests
     }
 
     [Test]
+    public async Task Demo_WhenReadEvidenceImprovementsIsSelected_ReportsOfflineEvidenceWithoutValues()
+    {
+        await using var demo = await TestProcess.StartAsync("src", "BolaDetector.Demo", workspace.FullName, ["--read-evidence-improvements-demo"]);
+        Assert.That(await demo.WaitForExitAsync(), Is.Zero, demo.Diagnostics);
+        Assert.That(demo.StandardError, Is.Empty, demo.Diagnostics);
+        using var document = JsonDocument.Parse(demo.StandardOutput);
+        var results = document.RootElement.GetProperty("Results").EnumerateArray()
+            .ToDictionary(item => item.GetProperty("Name").GetString()!);
+        Assert.That(results.Values.All(item => item.GetProperty("Passed").GetBoolean()), Is.True);
+        Assert.That(results["EquivalentNested"].GetProperty("ProtectedDataMatched").GetBoolean(), Is.True);
+        var partial = results["Partial"].GetProperty("Evidence").GetProperty("Actual");
+        Assert.That(partial.GetProperty("ResourceIdentityVerified").GetBoolean(), Is.True);
+        Assert.That(partial.GetProperty("ProtectedFields").GetString(), Is.EqualTo("Partial"));
+        Assert.That(demo.StandardOutput, Does.Not.Contain("fixture-owner").And.Not.Contain("\"synthetic\""));
+    }
+
+    [Test]
     public async Task Demo_WhenIdentitiesAreNull_ExitsWithSafeValidationErrorAndNoReport()
     {
         const string syntheticCredential = "e2e-synthetic-credential-not-for-output";

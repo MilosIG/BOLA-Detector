@@ -13,9 +13,14 @@ public sealed record OpenApiOwnerReadResult(OpenApiOwnerReadOutcome Outcome, Ope
     ImmutableArray<OpenApiInspectionDiagnostic> Diagnostics)
 {
     public bool HttpSucceeded => Observation is { Error: null, StatusCode: >= 200 and < 300 };
-    public bool? ResourceIdentityVerified => BaselineVerified == true ? true : null;
-    public bool? ProtectedEvidenceAvailable => BaselineVerified == true ? true : null;
+    public ReadEvidenceDetails? ReadEvidence { get; init; }
+    public bool? ResourceIdentityVerified => ReadEvidence?.Actual.ResourceIdentityVerified;
+    public bool? ProtectedEvidenceAvailable => ReadEvidence?.Actual.ProtectedFields switch
+    {
+        ReadEvidenceCompleteness.Complete or ReadEvidenceCompleteness.Partial => true,
+        ReadEvidenceCompleteness.Absent => false,
+        _ => null
+    };
     public string Scope => "One authorized owner-baseline Read against the controlled local fixture.";
-    public string Limitation => "The verifier establishes resource identity and protected evidence together. " +
-        "An incomplete baseline leaves their individual outcomes unknown. This observation covers only the selected owner case.";
+    public string Limitation => "Field availability and comparisons describe the configured projection. This observation covers only the selected owner case.";
 }

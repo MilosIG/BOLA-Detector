@@ -31,6 +31,9 @@ public class OpenApiOwnerReadIntegrationTests
         Assert.That(result.Trace.Identifier.ParameterName, Is.EqualTo("documentId"));
         Assert.That(result.Trace.OperationId, Is.EqualTo("secureRead"));
         Assert.That(result.BaselineVerified, Is.True);
+        Assert.That(result.ResourceIdentityVerified, Is.True);
+        Assert.That(result.ReadEvidence!.Actual.ProtectedFields, Is.EqualTo(ReadEvidenceCompleteness.Complete));
+        Assert.That(result.ReadEvidence.Fields.Single().Comparison, Is.EqualTo(ReadFieldComparison.Equal));
         Assert.That(result.Verdict, Is.EqualTo(FindingVerdict.NoViolationObserved));
     }
 
@@ -80,6 +83,23 @@ public class OpenApiOwnerReadIntegrationTests
         Assert.That(result.BaselineVerified, Is.False);
         Assert.That(result.Verdict, Is.EqualTo(FindingVerdict.LimitedVerification));
         Assert.That(transport.Calls, Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task Observe_ReportsVerifiedIdentityWhenProtectedEvidenceIsMissing()
+    {
+        var services = Services();
+        services.AddSingleton<IScenarioRequestExecutor>(new StubTransport(new(200, 14, null), """{"id":"doc-1"}"""));
+        using var provider = services.BuildServiceProvider();
+
+        var result = await Run(provider);
+
+        Assert.That(result.Outcome, Is.EqualTo(OpenApiOwnerReadOutcome.EvidenceIncomplete));
+        Assert.That(result.HttpSucceeded, Is.True);
+        Assert.That(result.ResourceIdentityVerified, Is.True);
+        Assert.That(result.ProtectedEvidenceAvailable, Is.False);
+        Assert.That(result.ReadEvidence!.Fields.Single().Actual, Is.EqualTo(ReadFieldPresence.Missing));
+        Assert.That(result.Verdict, Is.EqualTo(FindingVerdict.LimitedVerification));
     }
 
     private static IServiceCollection Services() => new ServiceCollection().AddBolaDetection().AddOpenApiWorkflowValidation()

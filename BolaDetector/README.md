@@ -136,7 +136,7 @@ Namespace-i Domain/Application/Engine zadržani su gdje je moguće radi jednosta
 5. `JsonReadEvidenceVerifier` provjerava uspješan kontrolni odgovor, JSON `id` i eksplicitna neprazna `protectedProperties`. Poredi ID i zaštićena polja; dokaz predstavlja njihov SHA-256 otisak bez sirovog sadržaja.
 6. Domenski `FindingAnalyzer` klasifikuje nalaz. `JsonDetectionReportWriter` čuva javni rezultat, a `ConsoleReportPresenter` ga prikazuje.
 
-Podržani su samo GET/read, jedan korak i jedan `{id}`. Dozvoljeno odredište je isključivo `http://127.0.0.1:5081`; produkciona DI registracija isključuje redirect, proxy i cookies. Timeout je 1–60 sekundi, a najveće tijelo odgovora 64 KiB. Složene JSON vrijednosti trenutno se porede tekstualno; odabrana zaštićena polja treba da budu stabilna tokom testa i da zaista sadrže zaštićene podatke.
+Podržani su samo GET/read, jedan korak i jedan `{id}`. Dozvoljeno odredište je isključivo `http://127.0.0.1:5081`; produkciona DI registracija isključuje redirect, proxy i cookies. Timeout je 1–60 sekundi, a najveće tijelo odgovora 64 KiB. JSON vrijednosti se porede strukturno; odabrana zaštićena polja treba da budu stabilna tokom testa i da zaista sadrže zaštićene podatke.
 
 ## Klasifikacija i očekivani rezultat
 
@@ -332,6 +332,14 @@ dotnet run --project src/BolaDetector.Demo -c Release --no-build -- --openapi-re
 ```
 
 Demonstracija povezuje eksplicitno mapirani OpenAPI 3.0.x GET za inicijalni dokument sa jednom autorizovanom opservacijom vlasnika. Izvještaj zadržava operaciju, pravilo i rezultat provjere identiteta resursa i zaštićenih podataka. Obuhvat je jedan lokalni slučaj vlasnika. [Izvještaj faze 8.6.1](docs/implementation-v8-6-1-openapi-to-read-integration.md)
+
+### Poboljšana provjera Read dokaza
+
+```powershell
+dotnet run --project src/BolaDetector.Demo -c Release --no-build -- --read-evidence-improvements-demo
+```
+
+Offline demonstracija koristi sintetički JSON i isti verifikator kao Read tok. Izvještaj prikazuje identitet resursa, dostupnost konfigurisanih polja i rezultate poređenja bez njihovih vrijednosti. [Izvještaj faze 8.6.2](docs/implementation-v8-6-2-read-evidence-improvements.md)
 
 ## Ostali dijelovi šablona
 

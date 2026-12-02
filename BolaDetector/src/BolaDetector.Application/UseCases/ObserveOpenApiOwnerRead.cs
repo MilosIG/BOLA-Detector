@@ -56,13 +56,16 @@ public sealed class ObserveOpenApiOwnerRead(ValidateOpenApiWorkflow workflow, IA
             evidence.BaselineVerified, evidence.ProtectedDataMatched, evidence.Fingerprint, observed.Observation.Error).Verdict;
         if (observed.Observation is not { Error: null, StatusCode: >= 200 and < 300 })
             return new(OpenApiOwnerReadOutcome.ObservationFailed, report, trace, observed.Observation, evidence.BaselineVerified, verdict,
-                [.. report.Diagnostics, Error("OR_OBSERVATION", "The authorized local Read failed.")]);
+                [.. report.Diagnostics, Error("OR_OBSERVATION", "The authorized local Read failed.")])
+            { ReadEvidence = evidence.Details };
 
         if (!evidence.BaselineVerified || verdict != FindingVerdict.NoViolationObserved)
             return new(OpenApiOwnerReadOutcome.EvidenceIncomplete, report, trace, observed.Observation, evidence.BaselineVerified, verdict,
-                [.. report.Diagnostics, Error("OR_EVIDENCE", "The response did not establish a verified owner baseline.")]);
+                [.. report.Diagnostics, Error("OR_EVIDENCE", "The response did not establish a verified owner baseline.")])
+            { ReadEvidence = evidence.Details };
 
-        return new(OpenApiOwnerReadOutcome.Verified, report, trace, observed.Observation, evidence.BaselineVerified, verdict, report.Diagnostics);
+        return new(OpenApiOwnerReadOutcome.Verified, report, trace, observed.Observation, evidence.BaselineVerified, verdict, report.Diagnostics)
+        { ReadEvidence = evidence.Details };
 
         OpenApiOwnerReadResult Reject(string code, string message) =>
             new(OpenApiOwnerReadOutcome.Rejected, report, null, null, null, null, [.. report.Diagnostics, Error(code, message)]);
