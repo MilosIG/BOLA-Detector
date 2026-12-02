@@ -1,0 +1,28 @@
+openapi: 3.0.3
+info:
+  title: BolaTestApi authorized owner Read
+  version: 1.0.0
+servers:
+  - url: /secure
+paths:
+  /documents/{documentId}:
+    get:
+      operationId: secureRead
+      parameters:
+        - name: documentId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Seeded document returned to its owner
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  title:
+                    type: string

@@ -316,6 +316,23 @@ dotnet run --project src/BolaDetector.Demo -c Release --no-build -- --replay-wor
 
 Demonstracija prikazuje statuse faza, statistiku poređenja, očekivane greške i ekvivalentnost rezultata nakon učitavanja lokalnog artefakta verzije 1. Koristi pripremljene dokaze i ne prikuplja nova opažanja autorizacije. [Izvještaj faze 8.5](docs/implementation-v8-5-replay-integration-and-validation.md)
 
+### OpenAPI integracija za autorizovano čitanje
+
+Pokreni kontrolisani lokalni API na portu 5081 u prvom terminalu.
+
+```powershell
+dotnet run --project targets/BolaTestApi -c Release --no-build --no-launch-profile -- --urls http://127.0.0.1:5081
+```
+
+U drugom terminalu pokreni demonstraciju iz direktorija rješenja.
+
+```powershell
+$env:ALICE_TEST_USER = 'alice'
+dotnet run --project src/BolaDetector.Demo -c Release --no-build -- --openapi-read-integration-demo configs/openapi-owner-read.yaml configs/openapi-owner-read-mapping.json
+```
+
+Demonstracija povezuje eksplicitno mapirani OpenAPI 3.0.x GET za inicijalni dokument sa jednom autorizovanom opservacijom vlasnika. Izvještaj zadržava operaciju, pravilo i rezultat provjere identiteta resursa i zaštićenih podataka. Obuhvat je jedan lokalni slučaj vlasnika. [Izvještaj faze 8.6.1](docs/implementation-v8-6-1-openapi-to-read-integration.md)
+
 ## Ostali dijelovi šablona
 
 Glavni `BolaDetector.Api` ima MySQL/EF Core/Identity osnovu i nije potreban za demo. Za bazu i migracije:

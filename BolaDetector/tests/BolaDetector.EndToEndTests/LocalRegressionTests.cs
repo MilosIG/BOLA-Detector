@@ -760,6 +760,33 @@ public class LocalRegressionTests
     }
 
     [Test]
+    public async Task Demo_WhenOpenApiOwnerReadIsSelected_ReportsFreshVerifiedEvidence()
+    {
+        await using var api = await LocalApiProcess.StartAsync(workspace.FullName, 5081);
+        var directory = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "BolaDetector.sln")))
+            directory = directory.Parent;
+        var configs = Path.Combine(directory!.FullName, "configs");
+        await using var demo = await TestProcess.StartAsync("src", "BolaDetector.Demo", workspace.FullName,
+            ["--openapi-read-integration-demo",
+                Path.Combine(configs, "openapi-owner-read.yaml"),
+                Path.Combine(configs, "openapi-owner-read-mapping.json")],
+            new Dictionary<string, string> { ["ALICE_TEST_USER"] = "alice" });
+        Assert.That(await demo.WaitForExitAsync(), Is.Zero, demo.Diagnostics);
+        Assert.That(demo.StandardError, Is.Empty, demo.Diagnostics);
+        using var document = JsonDocument.Parse(demo.StandardOutput);
+        var root = document.RootElement;
+        Assert.That(root.GetProperty("Outcome").GetString(), Is.EqualTo("Verified"));
+        Assert.That(root.GetProperty("Observation").GetProperty("StatusCode").GetInt32(), Is.EqualTo(200));
+        Assert.That(root.GetProperty("BaselineVerified").GetBoolean(), Is.True);
+        var trace = root.GetProperty("Trace");
+        Assert.That(trace.GetProperty("DeclaredPath").GetString(), Is.EqualTo("/documents/{documentId}"));
+        Assert.That(trace.GetProperty("PolicyCase").GetProperty("ExpectedAllowed").GetBoolean(), Is.True);
+        Assert.That(trace.GetProperty("PolicyCase").GetProperty("Context").GetString(), Is.EqualTo("Owner"));
+        Assert.That(demo.StandardOutput, Does.Not.Contain("private document").And.Not.Contain("ALICE_TEST_USER"));
+    }
+
+    [Test]
     public async Task Demo_WhenIdentitiesAreNull_ExitsWithSafeValidationErrorAndNoReport()
     {
         const string syntheticCredential = "e2e-synthetic-credential-not-for-output";
