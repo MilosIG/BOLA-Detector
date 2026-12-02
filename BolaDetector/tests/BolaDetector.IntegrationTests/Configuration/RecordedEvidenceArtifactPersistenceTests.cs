@@ -188,6 +188,37 @@ public class RecordedEvidenceArtifactPersistenceTests
         Assert.That(directory.GetFileSystemInfos(), Is.Empty);
     }
 
+    [Test]
+    public async Task Workflow_PreservesOrderedSubmissionsAndIsolatesPersistenceFailures()
+    {
+        var workflow = provider.GetRequiredService<RunReplayWorkflow>();
+        var artifact = ReadArtifact();
+        var file = Location("workflow.json");
+        var result = await workflow.ExecuteBatchAsync(
+        [
+            new ReplayWorkflowInput.InMemory(artifact, file),
+            new ReplayWorkflowInput.InMemory(artifact, file),
+            new ReplayWorkflowInput.Persisted(file),
+            new ReplayWorkflowInput.InMemory(artifact with { Version = 999 }, Location("unexpected.json")),
+            new ReplayWorkflowInput.InMemory(artifact)
+        ]);
+        Assert.That(result.Outcome, Is.EqualTo(ReplayWorkflowOutcome.Incomplete));
+        Assert.That(result.ConsistencyDiagnostics, Is.Empty);
+        Assert.That(result.Comparison.Summary, Is.EqualTo(new ReplayComparisonSummary(5, 3, 0, 0, 2)));
+        Assert.That(result.RepeatedIdentities.Single().EntryIndexes, Is.EqualTo(new[] { 0, 2, 4 }));
+        Assert.That(result.RepeatedIdentities.Single().Id, Is.EqualTo(artifact.Id));
+        Assert.That(System.Text.Json.JsonSerializer.Serialize(result.Entries[0].Comparison),
+            Is.EqualTo(System.Text.Json.JsonSerializer.Serialize(result.Entries[4].Comparison)));
+        Assert.That(result.Entries[2].Comparison.Artifact!.Id, Is.EqualTo(artifact.Id));
+        Assert.That(result.Entries[2].Comparison.Artifact!.Source, Is.EqualTo(artifact.Source));
+        Assert.That(result.Entries[2].Comparison.OriginalVerdict, Is.EqualTo(artifact.OriginalVerdict));
+        Assert.That(result.Entries[1].Comparison.Diagnostics.Single().Code, Is.EqualTo("RA_EXISTS"));
+        Assert.That(result.Entries[3].Comparison.Diagnostics.Single().Code, Is.EqualTo("RA_VERSION"));
+        Assert.That(result.Entries[3].Stages[(int)ReplayWorkflowStage.Persistence].Status, Is.EqualTo(ReplayStageStatus.NotExecuted));
+        Assert.That(directory.GetFiles().Select(item => item.Name), Is.EqualTo(new[] { "workflow.json" }));
+        Assert.That((await workflow.ExecuteBatchAsync([])).Outcome, Is.EqualTo(ReplayWorkflowOutcome.Completed));
+    }
+
     private string Location(string name) => Path.Combine(directory.FullName, name);
 
     private RecordedEvidenceArtifact ReadArtifact()

@@ -11,6 +11,8 @@ public static class DetectionServiceCollectionExtensions
         services.AddRecordedEvidenceArtifacts();
         services.TryAddSingleton<IRecordedEvidenceArtifactStore, LocalRecordedEvidenceArtifactStore>();
         services.TryAddSingleton<PersistRecordedEvidenceArtifact>();
+        services.TryAddSingleton<ValidateReplayWorkflowConsistency>();
+        services.TryAddSingleton<RunReplayWorkflow>();
         return services;
     }
 

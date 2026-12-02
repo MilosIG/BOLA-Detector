@@ -8,6 +8,12 @@ public sealed class BuildRecordedEvidenceArtifact(ValidateRecordedEvidenceArtifa
     public RecordedEvidenceArtifactResult Execute(UnifiedAssessment assessment, RelatedResourceResult? lifecycle = null,
         int version = ValidateRecordedEvidenceArtifact.CurrentVersion)
     {
+        var built = Construct(assessment, lifecycle, version);
+        return built.Succeeded ? validator.Execute(built.Artifact!) : built;
+    }
+
+    internal static RecordedEvidenceArtifactResult Construct(UnifiedAssessment assessment, RelatedResourceResult? lifecycle, int version)
+    {
         ArgumentNullException.ThrowIfNull(assessment);
         if (version != ValidateRecordedEvidenceArtifact.CurrentVersion)
             return Fail("RA_VERSION", "version", "Only artifact version 1 is supported.");
@@ -44,7 +50,7 @@ public sealed class BuildRecordedEvidenceArtifact(ValidateRecordedEvidenceArtifa
             assessment.Finding.Verdict, assessment.ExecutionId, assessment.ScenarioId, scope?.LogicalResource, scope?.Resource.ResourceType,
             assessment.RecordedRule, assessment.ExpectedAllowed, evidence, sequence, assessment.HasUnresolvedCleanup, []);
         artifact = artifact with { Limitations = ValidateRecordedEvidenceArtifact.GetLimitations(artifact) };
-        return validator.Execute(artifact with { Id = ValidateRecordedEvidenceArtifact.ComputeIdentity(artifact) });
+        return new(artifact with { Id = ValidateRecordedEvidenceArtifact.ComputeIdentity(artifact) }, []);
     }
 
     private static bool MatchesScope(UnifiedAssessment assessment, RelatedResourceResult lifecycle)

@@ -55,6 +55,9 @@ try
     if (args.FirstOrDefault() == "--replay-engine-demo")
         return await ReplayEngineDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
 
+    if (args.FirstOrDefault() == "--replay-workflow-demo")
+        return await ReplayWorkflowDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
+
     if (args.FirstOrDefault() == "--replay-comparison-demo")
         return await ReplayEngineDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token, compare: true);
 

@@ -8,17 +8,17 @@ public sealed class ReanalyzeRecordedEvidence(ValidateRecordedEvidenceArtifact v
     public RecordedEvidenceReanalysis Execute(RecordedEvidenceArtifact artifact, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return Analyze(validator.Execute(artifact), cancellationToken);
+        return AnalyzeValidated(validator.Execute(artifact), cancellationToken);
     }
 
     public RecordedEvidenceReanalysis Execute(RecordedEvidenceArtifactResult loaded, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(loaded);
         cancellationToken.ThrowIfCancellationRequested();
-        return loaded.Succeeded ? Execute(loaded.Artifact!, cancellationToken) : Analyze(loaded, cancellationToken);
+        return loaded.Succeeded ? Execute(loaded.Artifact!, cancellationToken) : AnalyzeValidated(loaded, cancellationToken);
     }
 
-    private static RecordedEvidenceReanalysis Analyze(RecordedEvidenceArtifactResult validation, CancellationToken cancellationToken)
+    internal static RecordedEvidenceReanalysis AnalyzeValidated(RecordedEvidenceArtifactResult validation, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!validation.Succeeded)

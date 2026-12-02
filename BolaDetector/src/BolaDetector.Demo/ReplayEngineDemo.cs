@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using BolaDetector.Application;
@@ -20,30 +21,15 @@ internal static class ReplayEngineDemo
         var builder = provider.GetRequiredService<BuildRecordedEvidenceArtifact>();
         var reanalysis = provider.GetRequiredService<ReanalyzeRecordedEvidence>();
         var persistence = provider.GetRequiredService<PersistRecordedEvidenceArtifact>();
-        var fixtures = ReplayArtifactPersistenceDemo.Fixtures();
-        var legacy = new ReadAssessmentInput("legacy-read", new("Prepared read", "fixture-user", "fixture-id", "GET",
-            "/documents/fixture-id", true, new(200, 17, null), FindingVerdict.NoViolationObserved,
-            "Historical assessment", "Typed comparison is absent."), AssessmentSource.Synthetic);
-        var lifecycle = fixtures.OfType<LifecycleDeleteAssessmentInput>().Single();
-        var inputs = fixtures.Append(legacy);
-        if (compare)
-        {
-            var readFixture = (ReadAssessmentInput)fixtures[0];
-            inputs = inputs.Append(readFixture with
-            {
-                Id = "synthetic-intentional-mismatch",
-                Result = readFixture.Result with { Verdict = FindingVerdict.ConfirmedViolation }
-            });
-        }
-        var report = analysis.Execute("reanalysis-demo", inputs);
+        var (assessments, lifecycle) = PrepareFixtures(analysis, compare);
         var options = new JsonSerializerOptions { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
-        var built = report.Assessments.ToDictionary(assessment => assessment.Id,
+        var built = assessments.ToDictionary(assessment => assessment.Id,
             assessment => builder.Execute(assessment, assessment.Id == lifecycle.Id ? lifecycle.Lifecycle : null), StringComparer.Ordinal);
         var byId = AnalyzeArtifacts();
-        var results = report.Assessments.Select(assessment => byId[assessment.Id]).ToArray();
+        var results = assessments.Select(assessment => byId[assessment.Id]).ToArray();
         var independent = AnalyzeArtifacts();
         var deterministic = JsonSerializer.Serialize(results, options) ==
-            JsonSerializer.Serialize(report.Assessments.Select(assessment => independent[assessment.Id]), options);
+            JsonSerializer.Serialize(assessments.Select(assessment => independent[assessment.Id]), options);
 
         var persisted = await RoundTripAsync(built[lifecycle.Id], persistence, reanalysis, token);
         var read = built["synthetic-read"];
@@ -57,7 +43,7 @@ internal static class ReplayEngineDemo
         {
             var comparison = provider.GetRequiredService<CompareReplayResults>();
             var batch = comparison.CompareBatch([.. results, invalidInput]);
-            var repeated = comparison.CompareBatch([.. report.Assessments.Select(assessment => independent[assessment.Id]), invalidInput]);
+            var repeated = comparison.CompareBatch([.. assessments.Select(assessment => independent[assessment.Id]), invalidInput]);
             var comparisonDeterministic = JsonSerializer.Serialize(batch, options) == JsonSerializer.Serialize(repeated, options);
             var persistedComparison = comparison.Compare(persisted);
             var comparisonEquivalent = persistedEquivalent && JsonSerializer.Serialize(persistedComparison, options) ==
@@ -94,11 +80,32 @@ internal static class ReplayEngineDemo
         {
             FindingVerdict.NoViolationObserved, FindingVerdict.NoViolationObserved, FindingVerdict.NoViolationObserved,
             FindingVerdict.LimitedVerification, FindingVerdict.ConfirmedViolation, FindingVerdict.NoViolationObserved, null
-        }) && byId[legacy.Id].Outcome == ReanalysisOutcome.Unavailable && byId[legacy.Id].Diagnostics is [{ Code: "RE_INPUT_MISSING" }] &&
+        }) && byId["legacy-read"].Outcome == ReanalysisOutcome.Unavailable && byId["legacy-read"].Diagnostics is [{ Code: "RE_INPUT_MISSING" }] &&
             invalidInput.Outcome == ReanalysisOutcome.InvalidInput && invalidInput.Diagnostics is [{ Code: "RA_ID" }] ? 0 : 1;
 
         Dictionary<string, RecordedEvidenceReanalysis> AnalyzeArtifacts() =>
             built.ToDictionary(pair => pair.Key, pair => reanalysis.Execute(pair.Value, token), StringComparer.Ordinal);
+    }
+
+    internal static (ImmutableArray<UnifiedAssessment> Assessments, LifecycleDeleteAssessmentInput Lifecycle)
+        PrepareFixtures(RunUnifiedDetectionAnalysis analysis, bool compare)
+    {
+        var fixtures = ReplayArtifactPersistenceDemo.Fixtures();
+        var legacy = new ReadAssessmentInput("legacy-read", new("Prepared read", "fixture-user", "fixture-id", "GET",
+            "/documents/fixture-id", true, new(200, 17, null), FindingVerdict.NoViolationObserved,
+            "Historical assessment", "Typed comparison is absent."), AssessmentSource.Synthetic);
+        var lifecycle = fixtures.OfType<LifecycleDeleteAssessmentInput>().Single();
+        var inputs = fixtures.Append(legacy);
+        if (compare)
+        {
+            var readFixture = (ReadAssessmentInput)fixtures[0];
+            inputs = inputs.Append(readFixture with
+            {
+                Id = "synthetic-intentional-mismatch",
+                Result = readFixture.Result with { Verdict = FindingVerdict.ConfirmedViolation }
+            });
+        }
+        return (analysis.Execute("reanalysis-demo", inputs).Assessments, lifecycle);
     }
 
     private static async Task<RecordedEvidenceReanalysis> RoundTripAsync(RecordedEvidenceArtifactResult built,

@@ -7,15 +7,22 @@ public sealed class PersistRecordedEvidenceArtifact(IRecordedEvidenceArtifactSto
         cancellationToken.ThrowIfCancellationRequested();
         var validation = validator.Execute(artifact);
         return validation.Artifact is { } validated
-            ? store.SaveAsync(validated, path, cancellationToken)
+            ? SaveValidatedAsync(validated, path, cancellationToken)
             : Task.FromResult(new ArtifactSaveResult(validation.Diagnostics));
     }
 
-    public async Task<RecordedEvidenceArtifactResult> LoadAsync(string path, CancellationToken cancellationToken = default)
+    internal Task<ArtifactSaveResult> SaveValidatedAsync(RecordedEvidenceArtifact artifact, string path, CancellationToken cancellationToken) =>
+        store.SaveAsync(artifact, path, cancellationToken);
+
+    public async Task<RecordedEvidenceArtifactResult> LoadAsync(string path, CancellationToken cancellationToken = default) =>
+        (await LoadWithValidationAsync(path, cancellationToken)).Validated;
+
+    internal async Task<(RecordedEvidenceArtifactResult Loaded, RecordedEvidenceArtifactResult Validated)> LoadWithValidationAsync(
+        string path, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var result = await store.LoadAsync(path, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        return result.Succeeded ? validator.Execute(result.Artifact!) : result;
+        return (result, result.Succeeded ? validator.Execute(result.Artifact!) : result);
     }
 }

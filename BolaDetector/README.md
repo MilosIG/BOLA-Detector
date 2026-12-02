@@ -308,6 +308,14 @@ dotnet run --project src/BolaDetector.Demo -c Release --no-build -- --replay-com
 
 Demonstracija poredi izvorne i izračunate presude na pripremljenim dokazima. Izvještaj sadrži stope slaganja, matricu prelaza i statistiku po operaciji i porijeklu dokaza. Slaganje opisuje dosljednost klasifikacije. [Izvještaj faze 8.4](docs/implementation-v8-4-replay-result-comparison.md)
 
+### Integrisani offline replay tok
+
+```powershell
+dotnet run --project src/BolaDetector.Demo -c Release --no-build -- --replay-workflow-demo
+```
+
+Demonstracija prikazuje statuse faza, statistiku poređenja, očekivane greške i ekvivalentnost rezultata nakon učitavanja lokalnog artefakta verzije 1. Koristi pripremljene dokaze i ne prikuplja nova opažanja autorizacije. [Izvještaj faze 8.5](docs/implementation-v8-5-replay-integration-and-validation.md)
+
 ## Ostali dijelovi šablona
 
 Glavni `BolaDetector.Api` ima MySQL/EF Core/Identity osnovu i nije potreban za demo. Za bazu i migracije:

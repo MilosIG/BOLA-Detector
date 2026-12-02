@@ -357,6 +357,28 @@ public class LocalRegressionTests
         Assert.That(root.GetProperty("PersistedEquivalent").GetBoolean(), Is.True);
     }
 
+    [Test]
+    public async Task Demo_WhenReplayWorkflowIsSelected_ReportsStagesAndEquivalentOfflineResults()
+    {
+        await using var demo = await TestProcess.StartAsync("src", "BolaDetector.Demo", workspace.FullName, ["--replay-workflow-demo"]);
+        Assert.That(await demo.WaitForExitAsync(), Is.Zero, demo.Diagnostics);
+        Assert.That(demo.StandardError, Is.Empty, demo.Diagnostics);
+        using var document = JsonDocument.Parse(demo.StandardOutput);
+        var root = document.RootElement;
+        var batch = root.GetProperty("Batch");
+        Assert.That(batch.GetProperty("Outcome").GetString(), Is.EqualTo("Incomplete"));
+        Assert.That(batch.GetProperty("ConsistencyDiagnostics").GetArrayLength(), Is.Zero);
+        Assert.That(batch.GetProperty("Entries").GetArrayLength(), Is.EqualTo(9));
+        var stages = root.GetProperty("RoundTrip").GetProperty("Entries")[0].GetProperty("Stages");
+        Assert.That(stages.EnumerateArray().Select(item => item.GetProperty("Status").GetString()), Is.All.EqualTo("Completed"));
+        var failures = root.GetProperty("FailureCases").GetProperty("Comparison").GetProperty("Entries");
+        Assert.That(failures[0].GetProperty("Diagnostics")[0].GetProperty("Code").GetString(), Is.EqualTo("RA_JSON"));
+        Assert.That(failures[1].GetProperty("Diagnostics")[0].GetProperty("Code").GetString(), Is.EqualTo("RA_VERSION"));
+        Assert.That(root.GetProperty("ExpectedFailures").GetBoolean(), Is.True);
+        Assert.That(root.GetProperty("Deterministic").GetBoolean(), Is.True);
+        Assert.That(root.GetProperty("PersistedEquivalent").GetBoolean(), Is.True);
+    }
+
     private async Task<JsonDocument> InspectAsync(string path, int exitCode, string command = "--inspect-openapi",
         params string[] additionalArguments)
     {
