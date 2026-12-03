@@ -414,6 +414,16 @@ dotnet run --project src/BolaDetector.Demo -c Release --no-build -- --controlled
 
 Izvještaj odvaja opažene vlasničke Read rezultate od logičkih nevlasničkih slučajeva. Postojeći integracioni test zasebno provjerava opaženo odbijanje u istoj organizaciji. [Izvještaj faze 8.7.2](docs/implementation-v8-7-2-controlled-authorization-verification.md)
 
+### Runtime provjera promjena stanja
+
+Uz projektni API na portu 5081 i sintetičke kredencijale Alice i Boba, iz direktorija rješenja pokreni:
+
+```powershell
+dotnet run --project src/BolaDetector.Demo -c Release --no-build -- --runtime-state-change-verification-demo configs/openapi-lifecycle-read.yaml configs/multi-identity-read-mapping.json configs/executable-sequence-lifecycle.json
+```
+
+Objedinjeni autorizacioni izvještaj pokriva dva vlasnička Read koraka te Write i Delete priloga s tačnim redoslijedom nezavisnih opažanja. Nevlasnički slučajevi ostaju logički. [Izvještaj faze 8.7.3](docs/implementation-v8-7-3-runtime-state-change-verification.md)
+
 ## Ostali dijelovi šablona
 
 Glavni `BolaDetector.Api` ima MySQL/EF Core/Identity osnovu i nije potreban za demo. Za bazu i migracije:

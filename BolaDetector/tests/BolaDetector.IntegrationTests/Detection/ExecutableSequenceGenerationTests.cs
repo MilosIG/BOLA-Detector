@@ -20,6 +20,10 @@ public partial class MultiIdentityReadSequenceTests
     [TestCase("wrong-identity", AuthorizationVerificationOutcome.Limited)]
     [TestCase("wrong-execution", AuthorizationVerificationOutcome.Limited)]
     [TestCase("malformed", AuthorizationVerificationOutcome.Limited)]
+    [TestCase("missing-baseline", AuthorizationVerificationOutcome.Limited)]
+    [TestCase("unauthenticated", AuthorizationVerificationOutcome.Limited)]
+    [TestCase("not-found", AuthorizationVerificationOutcome.Limited)]
+    [TestCase("server-error", AuthorizationVerificationOutcome.Limited)]
     public async Task ControlledVerification_ClassifiesScopedSyntheticEvidence(string mode, AuthorizationVerificationOutcome outcome)
     {
         var generated = await GenerateFixtureForVerification();
@@ -32,11 +36,21 @@ public partial class MultiIdentityReadSequenceTests
         {
             "wrong-identity" => body.Replace(id, Guid.NewGuid().ToString("N"), StringComparison.Ordinal),
             "malformed" => "{",
+            "missing-baseline" or "unauthenticated" or "not-found" or "server-error" => "",
             _ => body
         };
-        var baseline = new FixtureReadObservation(execution, "alice", id, new(path, new(200, body.Length, null), body));
+        var status = mode switch
+        {
+            "missing-baseline" => 403,
+            "unauthenticated" => 401,
+            "not-found" => 404,
+            "server-error" => 500,
+            _ => 200
+        };
+        var baseline = new FixtureReadObservation(execution, "alice", id,
+            mode == "missing-baseline" ? new(path, new(null, 0, "Unavailable"), null) : new(path, new(200, body.Length, null), body));
         var actual = new FixtureReadObservation(mode == "wrong-execution" ? Guid.NewGuid() : execution, "carol", id,
-            new(path, new(200, actualBody.Length, null), actualBody));
+            new(path, new(status, actualBody.Length, null), actualBody));
         var verifier = new VerifyControlledAuthorization(new AuthorizationOracle(), new JsonReadEvidenceVerifier(), new());
         var result = verifier.FromFixture(generated, policy, "alice-document", AuthorizationEvidenceSource.Synthetic, baseline, actual);
 

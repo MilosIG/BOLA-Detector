@@ -10,7 +10,7 @@ namespace BolaDetector.Demo;
 internal static class MultiIdentitySequenceDemo
 {
     internal static async Task<int> RunAsync(string[] args, CancellationToken cancellationToken, bool runtimeEvidence = false,
-        bool reproduce = false, bool generate = false, bool verification = false)
+        bool reproduce = false, bool generate = false, bool verification = false, bool stateChanges = false)
     {
         if (args.Length != 3)
             throw new ArgumentException("Provide the local CRUD OpenAPI specification, mapping and sequence paths.");
@@ -40,7 +40,7 @@ internal static class MultiIdentitySequenceDemo
             Converters = { new JsonStringEnumConverter() }
         };
         if (generate)
-            return await GenerateAsync(args, provider, options, verification, cancellationToken);
+            return await GenerateAsync(args, provider, options, verification, stateChanges, cancellationToken);
 
         var sequence = await new JsonMultiIdentityReadSequenceLoader().LoadAsync(args[2], cancellationToken);
         var result = await provider.GetRequiredService<RunMultiIdentityReadSequence>().ExecuteAsync(args[0], args[1], sequence, cancellationToken);
@@ -58,6 +58,7 @@ internal static class MultiIdentitySequenceDemo
     }
 
     private static async Task<int> GenerateAsync(string[] args, IServiceProvider services, JsonSerializerOptions options, bool verification,
+        bool stateChanges,
         CancellationToken cancellationToken)
     {
         LifecycleGenerationConfiguration configuration;
@@ -86,7 +87,8 @@ internal static class MultiIdentitySequenceDemo
         var trace = execution is null ? null : services.GetRequiredService<TraceFindingEvidence>().FromRuntime("generated-owner-sequence", execution);
         if (verification)
         {
-            var cases = services.GetRequiredService<VerifyControlledAuthorization>().FromExecution(generated, execution);
+            var cases = services.GetRequiredService<VerifyControlledAuthorization>().FromExecution(generated, execution)
+                .Where(item => stateChanges || item.OperationType == AssessmentOperation.Read).ToArray();
             Console.WriteLine(JsonSerializer.Serialize(new
             {
                 Generation = generated,
@@ -95,7 +97,9 @@ internal static class MultiIdentitySequenceDemo
                 Verification = cases,
                 VerdictCounts = cases.Where(item => item.Verdict.HasValue).GroupBy(item => item.Verdict)
                     .Select(group => new { Verdict = group.Key, Count = group.Count() }),
-                Limitations = new[] { "Live observations cover local owner Reads. Other contexts remain logical in this demonstration." }
+                Limitations = new[] { stateChanges
+                    ? "Live observations cover local owner document Reads and controlled owner attachment mutations. Other contexts remain logical."
+                    : "Live observations cover local owner Reads. Other contexts remain logical in this demonstration." }
             }, options));
         }
         else

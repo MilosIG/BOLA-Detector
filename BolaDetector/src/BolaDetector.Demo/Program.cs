@@ -49,6 +49,9 @@ try
     if (args.FirstOrDefault() == "--controlled-authorization-verification-demo")
         return await MultiIdentitySequenceDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token, generate: true, verification: true);
 
+    if (args.FirstOrDefault() == "--runtime-state-change-verification-demo")
+        return await MultiIdentitySequenceDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token, generate: true, verification: true, stateChanges: true);
+
     if (args.FirstOrDefault() == "--validate-openapi-workflow")
         return await OpenApiWorkflowDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
 
