@@ -376,6 +376,18 @@ dotnet run --project src/BolaDetector.Demo -c Release --no-build -- --runtime-ev
 
 Tok provjerava dva autorizovana OpenAPI čitanja dokumenata te izmjenu i brisanje priloga vlasnika kroz kontrolisani lifecycle profil. Write i Delete dokazi potiču iz zasebnih opažanja prije i poslije operacije. Nevlasnički slučajevi ostaju logičke odluke bez HTTP zahtjeva. [Izvještaj faze 8.6.5](docs/implementation-v8-6-5-runtime-evidence-integration.md)
 
+### Sljedivost nalaza i svježe izvršavanje autorizovane sekvence
+
+Pokreni kontrolisani API na portu 5081. Iz direktorija rješenja pokreni:
+
+```powershell
+$env:ALICE_TEST_USER = 'alice'
+$env:BOB_TEST_USER = 'bob'
+dotnet run --project src/BolaDetector.Demo -c Release --no-build -- --finding-reproduction-demo configs/openapi-lifecycle-read.yaml configs/multi-identity-read-mapping.json configs/runtime-evidence-sequence.json
+```
+
+Demonstracija poredi Read, Write i Delete dokaze iz prvog izvršavanja i svježeg ponavljanja s novim resursima. Nevlasnički koraci ostaju logičke odluke, a pokušaj odabira takvog koraka za reprodukciju prijavljuje `Unsupported`. [Izvještaj faze 8.6.6](docs/implementation-v8-6-6-finding-traceability-and-reproduction.md)
+
 ## Ostali dijelovi šablona
 
 Glavni `BolaDetector.Api` ima MySQL/EF Core/Identity osnovu i nije potreban za demo. Za bazu i migracije:

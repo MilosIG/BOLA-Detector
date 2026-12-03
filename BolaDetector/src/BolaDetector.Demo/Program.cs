@@ -40,6 +40,9 @@ try
     if (args.FirstOrDefault() == "--runtime-evidence-integration-demo")
         return await MultiIdentitySequenceDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token, runtimeEvidence: true);
 
+    if (args.FirstOrDefault() == "--finding-reproduction-demo")
+        return await MultiIdentitySequenceDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token, reproduce: true);
+
     if (args.FirstOrDefault() == "--validate-openapi-workflow")
         return await OpenApiWorkflowDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
 

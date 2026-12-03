@@ -34,6 +34,8 @@ public sealed record MultiIdentityReadResult(OpenApiLifecycleReadOutcome Outcome
     ImmutableArray<ReadSequenceResourceOwner> Owners, ImmutableArray<LifecycleResourceBinding> Bindings, ImmutableArray<IdentityReadStepResult> Steps,
     LifecycleReadHistory? Lifecycle, ImmutableArray<OpenApiInspectionDiagnostic> Diagnostics)
 {
+    internal MultiIdentityReadSequence? ExecutedDefinition { get; init; }
+    internal ValidatedDetectionConfiguration? ExecutionModel { get; init; }
     public UnifiedDetectionReport? RuntimeAnalysis { get; init; }
     public string Scope => "Controlled local owner operations and logical authorization decisions. Policy-only steps make no HTTP request.";
 }

@@ -11,8 +11,13 @@ public sealed class RunMultiIdentityReadSequence(ValidateOpenApiWorkflow workflo
         IAuthorizationOracle oracle, IScenarioRequestExecutor requests, ILifecycleReadEvidenceVerifier evidenceVerifier)
         : this(workflow, lifecycle, oracle, requests, evidenceVerifier, null) { }
 
-    public async Task<MultiIdentityReadResult> ExecuteAsync(string specificationPath, string mappingPath, MultiIdentityReadSequence sequence,
-        CancellationToken cancellationToken = default)
+    public Task<MultiIdentityReadResult> ExecuteAsync(string specificationPath, string mappingPath, MultiIdentityReadSequence sequence,
+        CancellationToken cancellationToken = default) =>
+        ExecuteAsync(specificationPath, mappingPath, sequence, null, cancellationToken);
+
+    internal async Task<MultiIdentityReadResult> ExecuteAsync(string specificationPath, string mappingPath, MultiIdentityReadSequence sequence,
+        Func<OpenApiWorkflowResult, OpenApiDiscoveryResult?, ValidatedDetectionConfiguration, bool>? validateContext,
+        CancellationToken cancellationToken)
     {
         OpenApiWorkflowResult? report = null;
         LifecycleReadHistory? history = null;
@@ -21,6 +26,7 @@ public sealed class RunMultiIdentityReadSequence(ValidateOpenApiWorkflow workflo
         var diagnostics = new List<OpenApiInspectionDiagnostic>();
         var steps = new List<IdentityReadStepResult>();
         var completed = new HashSet<string>(StringComparer.Ordinal);
+        ValidatedDetectionConfiguration? executionModel = null;
 
         try
         {
@@ -36,6 +42,13 @@ public sealed class RunMultiIdentityReadSequence(ValidateOpenApiWorkflow workflo
                 return Finish(OpenApiLifecycleReadOutcome.Invalid);
             }
 
+            if (validateContext is not null && !validateContext(report, validated.Discovery, model))
+            {
+                Error("MS_CONTEXT", "The validated owner identities, rules or mapped operations differ from the reproduction definition.");
+                return Finish(OpenApiLifecycleReadOutcome.Invalid);
+            }
+
+            executionModel = model;
             resourceOwners = [.. sequence.Resources.Select(resource => new ReadSequenceResourceOwner(resource.Id,
                 Describe(plan.Owners[resource.Id])))];
             for (var index = 0; index < sequence.Steps.Length; index++)
@@ -159,6 +172,8 @@ public sealed class RunMultiIdentityReadSequence(ValidateOpenApiWorkflow workflo
             var assessments = steps.Select(step => step.RuntimeEvidence?.Assessment).OfType<UnifiedAssessment>().ToImmutableArray();
             return new(outcome, report, resourceOwners, bindings, [.. steps], history, [.. diagnostics])
             {
+                ExecutedDefinition = executionModel is null ? null : sequence,
+                ExecutionModel = executionModel,
                 RuntimeAnalysis = assessments.IsEmpty || history is null ||
                     assessments.Any(assessment => assessment.ExecutionId != history.ExecutionId)
                     ? null : new(history.ExecutionId.ToString("N"), assessments)
