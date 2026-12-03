@@ -6,6 +6,97 @@ namespace BolaDetector.UnitTests;
 
 public class RelatedResourceSequenceTests
 {
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Execute_WhenOwnerAssignmentIsInvalid_DoesNotMutateResources(bool wrongSession)
+    {
+        var existing = new Harness();
+        var scopes = new OwnerSessions(existing);
+        var organization = Guid.NewGuid();
+        var alice = new ConfiguredIdentity("alice", new(Guid.NewGuid(), organization, "member", "env:ALICE_TEST_USER"));
+        var bob = new ConfiguredIdentity("bob", new(Guid.NewGuid(), organization, "member", "env:BOB_TEST_USER"));
+        var model = ValidatedDetectionConfiguration.Create(new DetectionConfiguration
+        {
+            Identities = [alice, bob],
+            Resources = [new("planning-document", alice.Identity.Id, organization, "document")],
+            Operations = [new(new("read", "GET", "/documents/{id}"), "document", "read")],
+            Rules = [new("document", "read", true, true)],
+            ProtectedProperties = ["title"]
+        });
+        var owners = System.Collections.Immutable.ImmutableDictionary<string, ConfiguredIdentity>.Empty
+            .Add("parent", alice).Add("child", wrongSession ? alice : bob);
+        var executor = new RelatedResourceSequenceExecutor(existing, scopes);
+        var sequence = Sequence with { Steps = [.. Sequence.Steps.Take(3)] };
+
+        if (wrongSession)
+            Assert.ThrowsAsync<InvalidOperationException>(() => executor.ExecuteAsync(sequence, owners, model,
+                (_, _) => Task.CompletedTask, CancellationToken.None));
+        else
+            Assert.ThrowsAsync<ArgumentException>(() => executor.ExecuteAsync(sequence, owners, model,
+                (_, _) => Task.CompletedTask, CancellationToken.None));
+
+        Assert.That(scopes.Models, Is.EqualTo(wrongSession ? new[] { model } : Array.Empty<ValidatedDetectionConfiguration>()));
+        Assert.That(existing.Operations, Is.Empty);
+    }
+
+    [TestCase("execution")]
+    [TestCase("parent")]
+    [TestCase("resource")]
+    [TestCase("correlation")]
+    public async Task ExecuteRuntime_WhenMutationBindingDoesNotMatchRegistry_OnlyCleanupDeletes(string mismatch)
+    {
+        var session = new Harness();
+        var organization = Guid.NewGuid();
+        var owner = new ConfiguredIdentity(session.Owner, new(Guid.NewGuid(), organization, "member", "env:TEST_OWNER"));
+        var model = ValidatedDetectionConfiguration.Create(new DetectionConfiguration
+        {
+            Identities = [owner],
+            Resources = [new("planning-document", owner.Identity.Id, organization, "document")],
+            Operations = [new(new("read", "GET", "/documents/{id}"), "document", "read")],
+            Rules = [new("document", "read", true, true)],
+            ProtectedProperties = ["title"]
+        });
+        var owners = System.Collections.Immutable.ImmutableDictionary<string, ConfiguredIdentity>.Empty
+            .Add("parent", owner).Add("child", owner);
+        var executor = new RelatedResourceSequenceExecutor(session, new OwnerSessions(session));
+        var sequence = Sequence with { Steps = [.. Sequence.Steps.Take(3)] };
+
+        var result = await executor.ExecuteRuntimeAsync(sequence, owners, model, async (live, mutate, _) =>
+        {
+            var child = live.Resources[1];
+            var binding = new LifecycleResourceBinding(live.ExecutionId, child.Definition.Id, child.Identity!,
+                session.Owner, session.Organization, live.Resources[0].Identity, child.CreationKey, child.LastConfirmedState!.Order);
+            binding = mismatch switch
+            {
+                "execution" => binding with { ExecutionId = Guid.NewGuid() },
+                "parent" => binding with { Parent = null },
+                "resource" => binding with { Identity = new(Guid.NewGuid(), RelatedResourceType.Attachment) },
+                _ => binding with { CreationKey = Guid.NewGuid() }
+            };
+
+            var rejected = await mutate(new(binding, RelatedResourceOperation.Delete, null));
+
+            Assert.That(rejected.OperationOrder, Is.Null);
+            Assert.That(rejected.Diagnostic, Is.EqualTo("InvalidLiveMutationBinding"));
+            Assert.That(session.Operations, Does.Not.Contain("delete:Attachment"));
+        }, CancellationToken.None);
+
+        Assert.That(result.Succeeded, Is.True);
+        Assert.That(result.History.Where(item => item.Operation == "CleanupDelete").Select(item => item.Resource),
+            Is.EqualTo(new[] { "child", "parent" }));
+    }
+
+    private sealed class OwnerSessions(Harness session) : IOwnerRelatedResourceSessionFactory
+    {
+        public List<ValidatedDetectionConfiguration> Models { get; } = [];
+
+        public IRelatedResourceSession Open(ConfiguredIdentity owner, ValidatedDetectionConfiguration configuration)
+        {
+            Models.Add(configuration);
+            return session;
+        }
+    }
+
     private static readonly RelatedResourceSequence Sequence = new(
         [new("parent", RelatedResourceType.Document), new("child", RelatedResourceType.Attachment)],
         [new("child", "parent", ResourceRelationshipKind.ParentChild)],

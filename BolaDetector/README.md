@@ -352,6 +352,30 @@ dotnet run --project src/BolaDetector.Demo -c Release --no-build -- --openapi-li
 
 Tok kreira dokument i prilog, veže OpenAPI slučaj za potvrđeni ID dokumenta, provjerava Read vlasnika i uklanja prilog prije dokumenta. Izvještaj sadrži porijeklo vezivanja, poređenje zaštićenog naslova i ishod čišćenja. Obuhvat je autorizovana osnovica vlasnika na lokalnom API-ju. [Izvještaj faze 8.6.3](docs/implementation-v8-6-3-lifecycle-and-detection-integration.md)
 
+### OpenAPI Read sekvenca s više identiteta
+
+Pokreni kontrolisani API na portu 5081 kao u prethodnom primjeru. Iz direktorija rješenja pokreni demonstraciju u drugom terminalu.
+
+```powershell
+$env:ALICE_TEST_USER = 'alice'
+$env:BOB_TEST_USER = 'bob'
+dotnet run --project src/BolaDetector.Demo -c Release --no-build -- --multi-identity-sequence-demo configs/openapi-lifecycle-read.yaml configs/multi-identity-read-mapping.json configs/multi-identity-read-sequence.json
+```
+
+Alice i Bob čitaju svoje dinamički kreirane dokumente u zajedničkom izvršavanju. Sekvenca bilježi i logičke odluke za Boba nad dokumentom Alice i za Carol iz druge organizacije. Logički koraci ne šalju HTTP zahtjeve i Carol ne traži kredencijal. [Izvještaj faze 8.6.4](docs/implementation-v8-6-4-multi-identity-sequence-integration.md)
+
+### Integrisani Read, Write i Delete dokazi
+
+Pokreni lokalni API na portu 5081 kao u prethodnom primjeru. Iz direktorija rješenja pokreni:
+
+```powershell
+$env:ALICE_TEST_USER = 'alice'
+$env:BOB_TEST_USER = 'bob'
+dotnet run --project src/BolaDetector.Demo -c Release --no-build -- --runtime-evidence-integration-demo configs/openapi-lifecycle-read.yaml configs/multi-identity-read-mapping.json configs/runtime-evidence-sequence.json
+```
+
+Tok provjerava dva autorizovana OpenAPI čitanja dokumenata te izmjenu i brisanje priloga vlasnika kroz kontrolisani lifecycle profil. Write i Delete dokazi potiču iz zasebnih opažanja prije i poslije operacije. Nevlasnički slučajevi ostaju logičke odluke bez HTTP zahtjeva. [Izvještaj faze 8.6.5](docs/implementation-v8-6-5-runtime-evidence-integration.md)
+
 ## Ostali dijelovi šablona
 
 Glavni `BolaDetector.Api` ima MySQL/EF Core/Identity osnovu i nije potreban za demo. Za bazu i migracije:

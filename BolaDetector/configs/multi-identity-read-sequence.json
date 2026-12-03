@@ -1,0 +1,29 @@
+{
+  "resources": [
+    { "id": "alice-document", "type": "Document", "owner": "alice", "value": 17 },
+    { "id": "alice-attachment", "type": "Attachment", "owner": "alice", "value": 23 },
+    { "id": "bob-document", "type": "Document", "owner": "bob", "value": 37 }
+  ],
+  "relationships": [
+    { "source": "alice-attachment", "target": "alice-document", "kind": "ParentChild" },
+    { "source": "bob-document", "target": "alice-document", "kind": "Dependency" }
+  ],
+  "steps": [
+    {
+      "id": "alice-owner-read", "actor": "alice", "resource": "alice-document",
+      "operationKey": "GET /documents/{documentId}", "mode": "OwnerRead", "dependsOn": []
+    },
+    {
+      "id": "bob-owner-read", "actor": "bob", "resource": "bob-document",
+      "operationKey": "GET /documents/{documentId}", "mode": "OwnerRead", "dependsOn": ["alice-owner-read"]
+    },
+    {
+      "id": "same-organization-policy", "actor": "bob", "resource": "alice-document",
+      "operationKey": "GET /documents/{documentId}", "mode": "PolicyOnly", "dependsOn": ["bob-owner-read"]
+    },
+    {
+      "id": "cross-organization-policy", "actor": "carol", "resource": "alice-document",
+      "operationKey": "GET /documents/{documentId}", "mode": "PolicyOnly", "dependsOn": ["alice-owner-read"]
+    }
+  ]
+}

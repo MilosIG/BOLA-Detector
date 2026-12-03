@@ -413,6 +413,62 @@ public class LocalRegressionTests
         Assert.That(absentAttachment.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Demo_WhenMultiIdentitySequenceIsSelected_SeparatesRuntimeEvidenceAndLogicalDecisions(bool mutations)
+    {
+        await using var api = await LocalApiProcess.StartAsync(workspace.FullName, 5081);
+        var directory = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "BolaDetector.sln")))
+            directory = directory.Parent;
+        var configs = Path.Combine(directory!.FullName, "configs");
+        await using var demo = await TestProcess.StartAsync("src", "BolaDetector.Demo", workspace.FullName,
+            [mutations ? "--runtime-evidence-integration-demo" : "--multi-identity-sequence-demo",
+                Path.Combine(configs, "openapi-lifecycle-read.yaml"),
+                Path.Combine(configs, "multi-identity-read-mapping.json"),
+                Path.Combine(configs, mutations ? "runtime-evidence-sequence.json" : "multi-identity-read-sequence.json")],
+            new Dictionary<string, string> { ["ALICE_TEST_USER"] = "alice", ["BOB_TEST_USER"] = "bob" });
+
+        Assert.That(await demo.WaitForExitAsync(), Is.Zero, demo.Diagnostics);
+        using var parsed = JsonDocument.Parse(demo.StandardOutput);
+        var report = parsed.RootElement;
+        Assert.That(report.GetProperty("Outcome").GetString(), Is.EqualTo("Verified"));
+        var lifecycle = report.GetProperty("Lifecycle");
+        Assert.That(lifecycle.GetProperty("HasUnresolvedCleanup").GetBoolean(), Is.False);
+        var steps = report.GetProperty("Steps").EnumerateArray().ToArray();
+        var executed = mutations ? 4 : 2;
+        Assert.That(steps, Has.Length.EqualTo(executed + 2));
+        Assert.That(steps.Take(executed).Select(step => step.GetProperty("Outcome").GetString()), Is.All.EqualTo("Verified"));
+        Assert.That(steps.Skip(executed).Select(step => step.GetProperty("Outcome").GetString()), Is.All.EqualTo("PolicyEvaluated"));
+        Assert.That(steps.Select(step => step.GetProperty("ExpectedAllowed").GetBoolean()),
+            Is.EqualTo(Enumerable.Repeat(true, executed).Concat(new[] { false, false })));
+        Assert.That(steps.Take(2).Select(step => step.GetProperty("Evidence").GetProperty("ProtectedDataMatched").GetBoolean()), Is.All.True);
+        Assert.That(steps.Skip(2).Select(step => step.GetProperty("Observation").ValueKind), Is.All.EqualTo(JsonValueKind.Null));
+        Assert.That(steps.Skip(executed).Select(step => step.GetProperty("RuntimeEvidence").ValueKind), Is.All.EqualTo(JsonValueKind.Null));
+        if (mutations)
+        {
+            var assessments = report.GetProperty("RuntimeAnalysis").GetProperty("Assessments");
+            Assert.That(assessments.GetArrayLength(), Is.EqualTo(4));
+            Assert.That(assessments[2].GetProperty("Write").GetProperty("StateEvidence").GetString(), Is.EqualTo("IntendedChange"));
+            var deletion = assessments[3].GetProperty("Delete");
+            Assert.That(deletion.GetProperty("StateEvidence").GetString(), Is.EqualTo("VerifiedAbsence"));
+            Assert.That(deletion.GetProperty("ResultingState").GetString(), Is.EqualTo("VerifiedAbsent"));
+        }
+        var bindings = report.GetProperty("Bindings").EnumerateArray().ToArray();
+        Assert.That(bindings.Select(binding => binding.GetProperty("Owner").GetString()), Is.EqualTo(new[] { "alice", "alice", "bob" }));
+        Assert.That(bindings.Select(binding => binding.GetProperty("ExecutionId").GetGuid()), Is.All.EqualTo(lifecycle.GetProperty("ExecutionId").GetGuid()));
+        foreach (var binding in bindings)
+        {
+            var identity = binding.GetProperty("Identity");
+            var id = identity.GetProperty("Id").GetGuid();
+            var path = identity.GetProperty("Type").GetString() == "Attachment" ? $"/documents/attachments/{id:N}" : $"/documents/{id:N}";
+            using var request = new HttpRequestMessage(HttpMethod.Get, path);
+            request.Headers.Add("X-Test-User", binding.GetProperty("Owner").GetString());
+            using var response = await api.Client.SendAsync(request);
+            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        }
+    }
+
     private async Task<JsonDocument> InspectAsync(string path, int exitCode, string command = "--inspect-openapi",
         params string[] additionalArguments)
     {

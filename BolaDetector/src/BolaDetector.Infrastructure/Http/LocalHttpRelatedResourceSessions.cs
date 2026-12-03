@@ -8,13 +8,25 @@ using BolaDetector.Application;
 
 namespace BolaDetector.Infrastructure;
 
-public sealed class LocalHttpRelatedResourceSessions(HttpClient client) : IRelatedResourceSessionFactory
+public sealed class LocalHttpRelatedResourceSessions(HttpClient client, ITestCredentialProvider credentials)
+    : IRelatedResourceSessionFactory, IOwnerRelatedResourceSessionFactory
 {
-    public IRelatedResourceSession Open() => new Session(client);
+    public LocalHttpRelatedResourceSessions(HttpClient client) : this(client, new EnvironmentTestCredentialProvider()) { }
+
+    public IRelatedResourceSession Open() => new Session(client, "alice");
+
+    public IRelatedResourceSession Open(ConfiguredIdentity owner, ValidatedDetectionConfiguration configuration)
+    {
+        if (!configuration.Identities.Contains(owner) || !LocalCrudOwnerProfile.Supports(owner) ||
+            credentials.Resolve(owner.Identity) != owner.Name)
+            throw new InvalidOperationException("The assigned local owner credential is unavailable or inconsistent.");
+
+        return new Session(client, owner.Name);
+    }
 
     internal static string DocumentTitle(int value) => value.ToString(CultureInfo.InvariantCulture);
 
-    private sealed class Session(HttpClient client) : IRelatedResourceSession
+    private sealed class Session(HttpClient client, string owner) : IRelatedResourceSession
     {
         private const string Documents = "/documents";
         private const string Attachments = "/documents/attachments";
@@ -22,8 +34,8 @@ public sealed class LocalHttpRelatedResourceSessions(HttpClient client) : IRelat
         private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(5);
         private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-        public string Owner => "alice";
-        public string Organization => "org-a";
+        public string Owner => owner;
+        public string Organization => LocalCrudOwnerProfile.Organization;
 
         public Task<RelatedCreation> CreateAsync(ResourceCreationIntent intent, CancellationToken cancellationToken) =>
             CorrelateAsync(intent, create: true, cancellationToken);

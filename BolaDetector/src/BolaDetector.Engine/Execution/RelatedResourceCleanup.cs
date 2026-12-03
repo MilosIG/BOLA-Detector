@@ -4,7 +4,7 @@ namespace BolaDetector.Engine;
 
 internal static class RelatedResourceCleanup
 {
-    public static async Task RunAsync(RelatedResourcePlan plan, RelatedResourceRegistry registry, IRelatedResourceSession session)
+    public static async Task RunAsync(RelatedResourcePlan plan, RelatedResourceRegistry registry)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var token = timeout.Token;
@@ -12,6 +12,7 @@ internal static class RelatedResourceCleanup
         foreach (var id in plan.CleanupOrder)
         {
             var resource = registry[id];
+            var session = resource.Session;
             if (resource.Cleanup == ResourceCleanupStatus.UnresolvedCreation)
             {
                 var recovery = await RelatedResourceTransport.TryAsync(() => session.RecoverAsync(resource.Intent!, token), token,

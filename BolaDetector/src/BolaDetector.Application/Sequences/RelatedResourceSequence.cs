@@ -54,6 +54,31 @@ public interface ILiveRelatedResourceSequenceExecutor : IRelatedResourceSequence
         Func<RelatedResourceResult, CancellationToken, Task> observeBeforeCleanup, CancellationToken cancellationToken);
 }
 
+public interface IOwnerRelatedResourceSessionFactory
+{
+    IRelatedResourceSession Open(ConfiguredIdentity owner, ValidatedDetectionConfiguration configuration);
+}
+
+public interface IOwnerRelatedResourceSequenceExecutor
+{
+    Task<RelatedResourceResult> ExecuteAsync(RelatedResourceSequence sequence,
+        ImmutableDictionary<string, ConfiguredIdentity> owners, ValidatedDetectionConfiguration configuration,
+        Func<RelatedResourceResult, CancellationToken, Task> observeBeforeCleanup, CancellationToken cancellationToken);
+}
+
+public sealed record LiveAttachmentMutation(LifecycleResourceBinding Binding, RelatedResourceOperation Operation, int? Value);
+
+// Transient evaluator input. Lifecycle snapshots contain protected values.
+public sealed record LiveMutationWindow(RelatedResourceResult Lifecycle, int? OperationOrder, string? Diagnostic);
+
+public interface IOwnerRuntimeResourceSequenceExecutor : IOwnerRelatedResourceSequenceExecutor
+{
+    Task<RelatedResourceResult> ExecuteRuntimeAsync(RelatedResourceSequence sequence,
+        ImmutableDictionary<string, ConfiguredIdentity> owners, ValidatedDetectionConfiguration configuration,
+        Func<RelatedResourceResult, Func<LiveAttachmentMutation, Task<LiveMutationWindow>>, CancellationToken, Task> observeBeforeCleanup,
+        CancellationToken cancellationToken);
+}
+
 public sealed record RelatedResourceEvent(int Order, string Resource, string Operation, string Outcome);
 public sealed record TrackedRelatedResource(RelatedResource Definition, Guid CreationKey, ResourceIdentity? Identity,
     bool Recovered, ResourceCleanupStatus Cleanup, RelatedResourceSnapshot? LastConfirmedState,

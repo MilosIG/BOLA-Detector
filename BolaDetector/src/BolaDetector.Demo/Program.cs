@@ -34,6 +34,12 @@ try
     if (args.FirstOrDefault() == "--openapi-lifecycle-read-demo")
         return await OpenApiLifecycleReadDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
 
+    if (args.FirstOrDefault() == "--multi-identity-sequence-demo")
+        return await MultiIdentitySequenceDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
+
+    if (args.FirstOrDefault() == "--runtime-evidence-integration-demo")
+        return await MultiIdentitySequenceDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token, runtimeEvidence: true);
+
     if (args.FirstOrDefault() == "--validate-openapi-workflow")
         return await OpenApiWorkflowDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
 

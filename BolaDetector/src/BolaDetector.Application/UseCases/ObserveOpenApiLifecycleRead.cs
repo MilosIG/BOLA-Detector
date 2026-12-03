@@ -37,7 +37,7 @@ public sealed class ObserveOpenApiLifecycleRead(ValidateOpenApiWorkflow workflow
             var model = validated.Model;
             var owners = model?.Identities.Where(item => item.Name == Owner).ToArray();
             var owner = owners is [var fixtureOwner] ? fixtureOwner.Identity : null;
-            selection = Select(report, validated.Discovery, model, operationKey);
+            selection = LocalOpenApiDocumentReadProfile.Select(report, validated.Discovery, model, operationKey);
             if (selection is null || model is null || owner is not { CredentialReference: "env:ALICE_TEST_USER" } ||
                 owner.Id != OwnerId || owner.OrganizationId != OrganizationId ||
                 !model.ProtectedProperties.SequenceEqual(["title"]))
@@ -71,14 +71,15 @@ public sealed class ObserveOpenApiLifecycleRead(ValidateOpenApiWorkflow workflow
             async Task ObserveAsync(RelatedResourceResult live, CancellationToken token)
             {
                 Complete(LifecycleReadStage.Lifecycle);
-                if (!TryBind(live, sequence, out var verifiedBindings, out var baseline) || baseline is null)
+                if (live.Owner != Owner || live.Organization != Organization ||
+                    !LiveReadResourceBindings.TryBind(live, sequence, _ => Owner, out var verifiedBindings))
                 {
                     Fail(LifecycleReadStage.Binding, "LR_BINDING", "Live observations do not establish a unique document and attachment binding for this execution.");
                     return;
                 }
 
-                bindings = verifiedBindings;
-                var binding = bindings.Single(item => item.LogicalResourceId == selection.Identifier.ResourceKey);
+                bindings = [.. sequence.Resources.Select(item => verifiedBindings[item.Id].Binding)];
+                var (binding, baseline) = verifiedBindings[selection.Identifier.ResourceKey];
                 var resource = new TestResource(binding.Identity.Id.ToString("N"), OwnerId, OrganizationId, selection.Case.ResourceType);
                 readBinding = new(binding, resource, selection);
                 Complete(LifecycleReadStage.Binding);
@@ -160,97 +161,4 @@ public sealed class ObserveOpenApiLifecycleRead(ValidateOpenApiWorkflow workflow
                 new(Attachment, RelatedResourceOperation.Create, 23),
                 new(Document, RelatedResourceOperation.Observe),
                 new(Attachment, RelatedResourceOperation.Observe)]);
-
-    private static LifecycleReadOperation? Select(OpenApiWorkflowResult report, OpenApiDiscoveryResult? discovery,
-        ValidatedDetectionConfiguration? model, string operationKey)
-    {
-        var policy = report.Plan?.Cases.SingleOrDefault(item => item.OperationKey == operationKey &&
-            item.Context == AuthorizationContext.Owner && item.ExpectedAllowed &&
-            item.Objective == ReadVerificationObjective.VerifyLegitimateRead);
-        var operation = discovery?.Operations.SingleOrDefault(item => item.Key == operationKey);
-        var mapping = report.Mapping?.Operations.SingleOrDefault(item => item.OperationKey == operationKey);
-        var contract = report.Consistency?.ParameterContracts.SingleOrDefault(item => item.OperationKey == operationKey);
-        if (!report.Succeeded || policy?.ResourceType != "document" || model is null ||
-            operation?.Metadata is not { Method: "GET", OperationId: { Length: > 0 } operationId } metadata ||
-            mapping is not { TargetResourceKey: Document, AuthorizationResourceKey: Document } ||
-            contract is not { Consistent: true, RequiresBody: false } ||
-            !metadata.Responses.Any(response => response.Status == "200" &&
-                response.Content.Any(media => media is { ContentType: "application/json", Schema.Type: "object" })))
-            return null;
-
-        var required = contract.Parameters.Where(parameter => parameter.Required).ToArray();
-        if (required is not [
-            {
-                Support: OpenApiParameterSupport.ConfirmedIdentifier, Schema.Type: "string",
-                Identifier: { Role: OpenApiIdentifierRole.Target, Location: "path", ResourceKey: Document } identifier
-            }])
-            return null;
-
-        var servers = !metadata.Servers.IsEmpty ? metadata.Servers :
-            !operation.PathServers.IsEmpty ? operation.PathServers : discovery!.Specification!.Servers;
-        if (servers.Any(server => server is not ("/" or DetectionInputPolicy.LocalOrigin or DetectionInputPolicy.LocalOrigin + "/")) ||
-            report.Diagnostics.Any(item => item.Code == "OA_URL_REDACTED") ||
-            metadata.Security is not [{ Schemes: [{ Scheme: var scheme, Scopes.IsEmpty: true }] }] ||
-            !discovery!.Specification!.SecuritySchemes.Any(item =>
-                item.Name == scheme && item is { Type: "ApiKey", ParameterLocation: "header", ParameterName: "X-Test-User" }) ||
-            operation.Path != "/documents/{" + identifier.ParameterName + "}")
-            return null;
-
-        var runtime = new ApiOperation(operationId, "GET", RuntimeRoute);
-        return model.Operations.Contains(new ConfiguredOperation(runtime, policy.ResourceType, policy.Action))
-            ? new(runtime, operation.Path, policy, identifier) : null;
-    }
-
-    private static bool TryBind(RelatedResourceResult live, RelatedResourceSequence sequence,
-        out ImmutableArray<LifecycleResourceBinding> bindings, out ResourceState? baseline)
-    {
-        bindings = [];
-        baseline = null;
-        if (live.ExecutionId == Guid.Empty || live.Owner != Owner || live.Organization != Organization ||
-            live.Cancelled || live.Failure is not null || live.Relationships.IsDefault ||
-            !live.Relationships.SequenceEqual(sequence.Relationships) || live.Resources.IsDefault ||
-            live.Resources.Length != sequence.Resources.Length || live.History.IsDefault ||
-            live.History.Length != sequence.Steps.Length ||
-            live.Resources.Select(item => item.Identity?.Id).Distinct().Count() != live.Resources.Length ||
-            live.Resources.Select(item => item.CreationKey).Distinct().Count() != live.Resources.Length)
-            return false;
-
-        var verified = ImmutableArray.CreateBuilder<LifecycleResourceBinding>(sequence.Resources.Length);
-        ResourceIdentity? document = null;
-        for (var index = 0; index < sequence.Resources.Length; index++)
-        {
-            var definition = sequence.Resources[index];
-            var matches = live.Resources.Where(item => item.Definition == definition).ToArray();
-            if (matches is not [
-                {
-                    Cleanup: ResourceCleanupStatus.Required, Recovered: false, Identity: { } id,
-                    LastConfirmedState: { } snapshot
-                } item])
-                return false;
-
-            var parent = definition.Type == RelatedResourceType.Attachment ? document : null;
-            if (id.Id == Guid.Empty || id.Type != definition.Type || item.CreationKey == Guid.Empty ||
-                snapshot.ExpectedIdentity != id || snapshot.ExpectedParent != parent ||
-                snapshot.ExpectedValue != sequence.Steps[index].Value || snapshot.Order != sequence.Resources.Length + index + 1 ||
-                snapshot.Comparison != ResourceComparison.Initial || !item.Observations.SequenceEqual([snapshot]) ||
-                snapshot.Observation is not { Availability: ResourceAvailability.Present, State: { } state } ||
-                state.Identity != id || state.Owner != live.Owner || state.Organization != live.Organization ||
-                state.Parent != parent || state.Value != snapshot.ExpectedValue ||
-                live.History[index] != new RelatedResourceEvent(index + 1, definition.Id, "Create", "Succeeded") ||
-                live.History[snapshot.Order - 1] != new RelatedResourceEvent(snapshot.Order, definition.Id, "Observe", "Succeeded"))
-                return false;
-
-            if (definition.Type == RelatedResourceType.Document)
-            {
-                document = id;
-                baseline = state;
-            }
-
-            verified.Add(new(live.ExecutionId, definition.Id, id, state.Owner, state.Organization, state.Parent,
-                item.CreationKey, snapshot.Order));
-        }
-
-        bindings = verified.MoveToImmutable();
-        return true;
-    }
 }

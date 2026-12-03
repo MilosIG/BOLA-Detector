@@ -120,11 +120,18 @@ public static class DetectionServiceCollectionExtensions
 
     public static IServiceCollection AddLocalHttpRelatedResourceSequences(this IServiceCollection services)
     {
+        services.TryAddSingleton<ITestCredentialProvider, EnvironmentTestCredentialProvider>();
+        services.AddHttpClient(nameof(LocalHttpRelatedResourceSessions), client => client.Timeout = Timeout.InfiniteTimeSpan)
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false })
+            .AddTypedClient((client, provider) => new LocalHttpRelatedResourceSessions(client, provider.GetRequiredService<ITestCredentialProvider>()));
+        services.AddTransient<IRelatedResourceSessionFactory>(provider => provider.GetRequiredService<LocalHttpRelatedResourceSessions>());
         services.AddTransient<ILiveRelatedResourceSequenceExecutor, RelatedResourceSequenceExecutor>();
         services.AddTransient<IRelatedResourceSequenceExecutor>(provider => provider.GetRequiredService<ILiveRelatedResourceSequenceExecutor>());
-        services.AddHttpClient<IRelatedResourceSessionFactory, LocalHttpRelatedResourceSessions>(
-                client => client.Timeout = Timeout.InfiniteTimeSpan)
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false });
+        services.AddTransient<IOwnerRelatedResourceSequenceExecutor>(provider =>
+        {
+            var sessions = provider.GetRequiredService<LocalHttpRelatedResourceSessions>();
+            return new RelatedResourceSequenceExecutor(sessions, sessions);
+        });
         return services;
     }
 

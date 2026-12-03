@@ -63,7 +63,7 @@ public sealed class AnalyzeOpenApiCoverage(MapOpenApiAuthorization mapper, IAuth
             [.. Enum.GetValues<AuthorizationContext>().Except(counts.Keys.Select(item => item.Context))]);
     }
 
-    private static AuthorizationContext Classify(TestIdentity identity, TestResource resource)
+    internal static AuthorizationContext Classify(TestIdentity identity, TestResource resource)
     {
         if (identity.Id == resource.OwnerId)
             return AuthorizationContext.Owner;

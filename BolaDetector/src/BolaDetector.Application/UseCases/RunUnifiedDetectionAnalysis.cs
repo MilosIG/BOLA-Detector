@@ -25,12 +25,12 @@ public sealed class RunUnifiedDetectionAnalysis(EvaluateRecordedWrite writes, Ev
             write.Operation.Rule),
         DeleteAssessmentInput { Operation: not null } delete => IncludeDelete(delete.Id,
             deletes.FromObservations(delete.Operation, delete.Before, delete.After, delete.Synthetic), delete.Operation.Rule),
-        LifecycleWriteAssessmentInput { Lifecycle: not null } write => EvaluateLifecycleWrite(write),
-        LifecycleDeleteAssessmentInput { Lifecycle: not null } delete => EvaluateLifecycleDelete(delete),
+        LifecycleWriteAssessmentInput { Lifecycle: not null } write => EvaluateLifecycleWrite(write, write.Lifecycle.HasUnresolvedCleanup),
+        LifecycleDeleteAssessmentInput { Lifecycle: not null } delete => EvaluateLifecycleDelete(delete, delete.Lifecycle.HasUnresolvedCleanup),
         _ => throw new ArgumentException("The assessment type or its required input is unsupported.", nameof(input))
     };
 
-    private static UnifiedAssessment IncludeRead(ReadAssessmentInput input)
+    internal static UnifiedAssessment IncludeRead(ReadAssessmentInput input)
     {
         if (input.Result is not { Method: "GET" } result ||
             input.Source is not (AssessmentSource.ReadExecution or AssessmentSource.Recorded or AssessmentSource.Synthetic))
@@ -39,21 +39,28 @@ public sealed class RunUnifiedDetectionAnalysis(EvaluateRecordedWrite writes, Ev
             input.ScenarioId, input.ExecutionId, read: result);
     }
 
-    private UnifiedAssessment EvaluateLifecycleWrite(LifecycleWriteAssessmentInput input)
+    internal UnifiedAssessment EvaluateLiveMutation(DetectionAssessmentInput input) => input switch
+    {
+        LifecycleWriteAssessmentInput write => EvaluateLifecycleWrite(write, null),
+        LifecycleDeleteAssessmentInput delete => EvaluateLifecycleDelete(delete, null),
+        _ => throw new ArgumentException("A live lifecycle mutation is required.", nameof(input))
+    };
+
+    private UnifiedAssessment EvaluateLifecycleWrite(LifecycleWriteAssessmentInput input, bool? unresolvedCleanup)
     {
         var source = LifecycleSource(input.Origin);
         var assessment = writes.FromLifecycle(input.Lifecycle, input.Resource, input.UpdateOrder,
             input.Owner, input.Organization, input.Rule, input.IntendedValue, input.Isolated);
-        return IncludeWrite(input.Id, assessment, input.Rule, source, input.Lifecycle.HasUnresolvedCleanup);
+        return IncludeWrite(input.Id, assessment, input.Rule, source, unresolvedCleanup);
     }
 
-    private UnifiedAssessment EvaluateLifecycleDelete(LifecycleDeleteAssessmentInput input)
+    private UnifiedAssessment EvaluateLifecycleDelete(LifecycleDeleteAssessmentInput input, bool? unresolvedCleanup)
     {
         var source = LifecycleSource(input.Origin);
         var assessment = deletes.FromLifecycle(input.Lifecycle, input.Resource, input.DeleteOrder, input.Owner,
             input.Organization, input.Rule, source == AssessmentSource.AuthorizedHttpLifecycle
                 ? DeleteEvidenceSource.AuthorizedHttpLifecycle : DeleteEvidenceSource.AuthorizedInMemoryLifecycle, input.Isolated);
-        return IncludeDelete(input.Id, assessment, input.Rule, input.Lifecycle.HasUnresolvedCleanup);
+        return IncludeDelete(input.Id, assessment, input.Rule, unresolvedCleanup);
     }
 
     private static AssessmentSource LifecycleSource(LifecycleObservationOrigin origin) => origin switch
