@@ -9,6 +9,58 @@ namespace BolaDetector.IntegrationTests;
 
 public partial class MultiIdentityReadSequenceTests
 {
+    [Test]
+    public async Task Trace_RejectsCrossStageDriftInACompletedRuntimeExecution()
+    {
+        await using var factory = DocumentCrudTests.CreateFactory(IPAddress.Loopback);
+        using var client = factory.CreateClient();
+        using var provider = new ServiceCollection().AddOpenApiWorkflowValidation().AddUnifiedDetectionAnalysis().BuildServiceProvider();
+        var credentials = new Credentials(false);
+        var sessions = new LocalHttpRelatedResourceSessions(client, credentials);
+        var runner = new RunMultiIdentityReadSequence(provider.GetRequiredService<ValidateOpenApiWorkflow>(),
+            new RelatedResourceSequenceExecutor(sessions, sessions), new AuthorizationOracle(),
+            new HttpScenarioRequestExecutor(client, credentials, new()), new JsonReadEvidenceVerifier(),
+            provider.GetRequiredService<RunUnifiedDetectionAnalysis>());
+        var tracer = new TraceFindingEvidence();
+        var original = await Run(runner, await LoadRuntimeSequence());
+        var valid = tracer.FromRuntime("fixture", original);
+        Assert.That(valid.Complete, Is.True, string.Join(", ", valid.Diagnostics.Select(item => item.Code)));
+
+        var missingUnified = tracer.FromRuntime("fixture", original with { RuntimeAnalysis = null });
+        Assert.That(missingUnified.Complete, Is.False);
+        Assert.That(missingUnified.Diagnostics.Select(item => item.Code), Does.Contain("FT_UNIFIED"));
+
+        var write = original.Steps.Single(step => step.Step.Operation == AssessmentOperation.Write);
+        var delete = original.Steps.Single(step => step.Step.Operation == AssessmentOperation.Delete);
+        var forged = delete.RuntimeEvidence! with
+        {
+            MutationOrders = delete.RuntimeEvidence!.MutationOrders! with { Before = write.RuntimeEvidence!.MutationOrders!.After }
+        };
+        var shiftedWindow = tracer.FromRuntime("fixture", original with
+        {
+            Steps = original.Steps.SetItem(delete.Order - 1, delete with { RuntimeEvidence = forged })
+        });
+        Assert.That(shiftedWindow.Complete, Is.False);
+        Assert.That(shiftedWindow.Diagnostics.Any(item => item.Code == "FT_EVIDENCE" && item.StepId == delete.Step.Id), Is.True);
+
+        var invalidPrerequisite = tracer.FromRuntime("fixture", original with
+        {
+            Steps = original.Steps.SetItem(write.Order - 1, write with { Outcome = IdentityReadOutcome.Failed })
+        });
+        Assert.That(invalidPrerequisite.Complete, Is.False);
+        Assert.That(invalidPrerequisite.Diagnostics.Any(item => item.Code == "FT_PREREQUISITE" && item.StepId == delete.Step.Id), Is.True);
+
+        var lifecycle = original.Lifecycle!;
+        var parentAbsent = lifecycle.Events.Single(item => item.Resource == "alice-document" && item.Operation == "CleanupVerifyAbsent");
+        var childAbsent = lifecycle.Events.Single(item => item.Resource == "alice-attachment" && item.Operation == "VerifyAbsent");
+        var misorderedCleanup = lifecycle.Events
+            .SetItem(parentAbsent.Order - 1, childAbsent with { Order = parentAbsent.Order })
+            .SetItem(childAbsent.Order - 1, parentAbsent with { Order = childAbsent.Order });
+        var badCleanup = tracer.FromRuntime("fixture", original with { Lifecycle = lifecycle with { Events = misorderedCleanup } });
+        Assert.That(badCleanup.Complete, Is.False);
+        Assert.That(badCleanup.Diagnostics.Select(item => item.Code), Does.Contain("FT_CLEANUP_ORDER"));
+    }
+
     [TestCase("normal", ReproductionOutcome.ReproducedAuthorizedBehavior)]
     [TestCase("unchanged-write", ReproductionOutcome.DifferentBehavior)]
     [TestCase("unavailable-write", ReproductionOutcome.Incomplete)]

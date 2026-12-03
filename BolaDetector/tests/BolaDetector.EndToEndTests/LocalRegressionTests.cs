@@ -491,6 +491,14 @@ public class LocalRegressionTests
         var reproduction = report.GetProperty("Reproduction");
         var fresh = reproduction.GetProperty("Fresh");
         Assert.That(reproduction.GetProperty("Outcome").GetString(), Is.EqualTo("ReproducedAuthorizedBehavior"));
+        Assert.That(report.GetProperty("Outcome").GetString(), Is.EqualTo("ReproducedAuthorizedBehavior"));
+        var validation = report.GetProperty("Validation");
+        Assert.That(validation.GetProperty("OriginalTraceComplete").GetBoolean(), Is.True);
+        Assert.That(validation.GetProperty("FreshTraceComplete").GetBoolean(), Is.True);
+        Assert.That(validation.GetProperty("FreshBindingsIndependent").GetBoolean(), Is.True);
+        Assert.That(original.GetProperty("Workflow").GetProperty("Stages").EnumerateArray()
+            .Select(stage => stage.GetProperty("Status").GetString()), Is.All.EqualTo("Completed"));
+        Assert.That(reproduction.GetProperty("Workflow").GetProperty("Outcome").GetString(), Is.EqualTo("Validated"));
         Assert.That(report.GetProperty("NegativeCase").GetProperty("Rejection").GetString(), Is.EqualTo("Unsupported"));
         Assert.That(original.GetProperty("ExecutionId").GetGuid(), Is.Not.EqualTo(fresh.GetProperty("ExecutionId").GetGuid()));
         Assert.That(report.GetProperty("OriginalCleanup").GetProperty("HasUnresolvedCleanup").GetBoolean(), Is.False);

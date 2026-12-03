@@ -20,7 +20,9 @@ public sealed record RuntimeFindingTrace(string SequenceId, Guid? ExecutionId, O
     ImmutableArray<TraceDiagnostic> Diagnostics)
 {
     public ImmutableArray<LifecycleResourceBinding> Bindings { get; init; } = [];
-    public bool Complete => ExecutionId.HasValue && Diagnostics.IsEmpty &&
+    public OpenApiWorkflowResult? Workflow { get; init; }
+    public ImmutableArray<OpenApiInspectionDiagnostic> ExecutionDiagnostics { get; init; } = [];
+    public bool Complete => ExecutionId.HasValue && !Diagnostics.IsDefault && Diagnostics.IsEmpty && !Steps.IsDefaultOrEmpty &&
         Steps.All(step => step.EvidenceStatus is TraceEvidenceStatus.Complete or TraceEvidenceStatus.PolicyOnly);
 }
 

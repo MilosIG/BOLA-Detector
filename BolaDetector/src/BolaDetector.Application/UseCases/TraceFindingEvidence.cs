@@ -22,7 +22,11 @@ public sealed class TraceFindingEvidence
         if (result.Steps.IsDefaultOrEmpty || result.Bindings.IsDefault || result.Owners.IsDefault ||
             relationships.IsDefault || lifecycle is { Resources.IsDefault: true } or { Events.IsDefault: true })
             return new(sequenceId, execution, result.Outcome, [], [],
-                [.. diagnostics, new("FT_REFERENCES", null, "Required step, resource or lifecycle references are unavailable.")]);
+                [.. diagnostics, new("FT_REFERENCES", null, "Required step, resource or lifecycle references are unavailable.")])
+            {
+                Workflow = result.Workflow,
+                ExecutionDiagnostics = result.Diagnostics
+            };
 
         if (result.Bindings.Select(binding => binding.LogicalResourceId).Distinct().Count() != result.Bindings.Length ||
             result.Bindings.Select(binding => binding.Identity.Id).Distinct().Count() != result.Bindings.Length ||
@@ -32,8 +36,19 @@ public sealed class TraceFindingEvidence
             !lifecycle.Resources.Any(resource => resource.Definition.Id == binding.LogicalResourceId &&
                 resource.Identity == binding.Identity && resource.Cleanup == ResourceCleanupStatus.Completed)))
             diagnostics.Add(new("FT_CLEANUP", null, "The execution has bindings without confirmed cleanup."));
+        if (result.Outcome == OpenApiLifecycleReadOutcome.Verified && lifecycle is not null &&
+            !HasOrderedAbsence(lifecycle, result.Bindings))
+            diagnostics.Add(new("FT_CLEANUP_ORDER", null, "Verified cleanup requires scoped absence in reverse dependency order."));
+
+        var assessments = result.Steps.Select(step => step.RuntimeEvidence?.Assessment).OfType<UnifiedAssessment>().ToArray();
+        if (result.RuntimeAnalysis is { } unified
+            ? !execution.HasValue || unified.Id != execution.Value.ToString("N") ||
+                unified.Assessments.Any(item => item.ExecutionId != execution) || !unified.Assessments.SequenceEqual(assessments)
+            : assessments.Length > 0)
+            diagnostics.Add(new("FT_UNIFIED", null, "The unified analysis does not match the execution and ordered step assessments."));
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        var completed = new HashSet<string>(StringComparer.Ordinal);
         for (var index = 0; index < result.Steps.Length; index++)
         {
             var step = result.Steps[index];
@@ -44,6 +59,9 @@ public sealed class TraceFindingEvidence
                 definition.DependsOn.Any(dependency => !seen.Contains(dependency)) ||
                 definition.DependsOn.Distinct().Count() != definition.DependsOn.Length || !seen.Add(definition.Id))
                 Error("FT_ORDER", "Step identifiers and prerequisites must follow the recorded execution order.");
+            if (step.Outcome is IdentityReadOutcome.Verified or IdentityReadOutcome.PolicyEvaluated &&
+                !definition.DependsOn.IsDefault && definition.DependsOn.Any(dependency => !completed.Contains(dependency)))
+                Error("FT_PREREQUISITE", "A completed step has an uncompleted prerequisite.");
 
             var matching = result.Bindings.Where(item => item.LogicalResourceId == definition.Resource).ToArray();
             var owners = result.Owners.Where(item => item.Resource == definition.Resource).ToArray();
@@ -53,7 +71,8 @@ public sealed class TraceFindingEvidence
             var parent = parentEdges.Length == 1 ? parentEdges[0].Target : null;
             var saved = lifecycle?.Resources.Where(item => item.Definition.Id == definition.Resource).ToArray() ?? [];
             if (binding is null || owner is null || saved is not [{ } resource] || resource.Identity != binding.Identity ||
-                resource.Definition.Type != binding.Identity.Type || binding.Owner != owner.Name || binding.ExecutionId != execution)
+                resource.Definition.Type != binding.Identity.Type || binding.Owner != owner.Name || binding.ExecutionId != execution ||
+                binding.Organization != LocalCrudOwnerProfile.Organization)
                 Error("FT_RESOURCE", "A unique execution-scoped resource and owner are required.");
             else if (binding.Identity.Type == RelatedResourceType.Attachment
                 ? parent is null || binding.Parent is null || binding.Parent.Type != RelatedResourceType.Document ||
@@ -75,6 +94,9 @@ public sealed class TraceFindingEvidence
 
             var evidence = step.RuntimeEvidence;
             var policyOnly = definition.Mode == IdentityReadMode.PolicyOnly;
+            if (definition.Operation == AssessmentOperation.Read && step.Binding is { } readBinding &&
+                (step.Actor is not { } readActor || !MatchesReadPlan(step, readBinding, readActor, binding, owner, result.Workflow)))
+                Error("FT_OPENAPI", "The step binding and authorization context must match the planned OpenAPI operation.");
             if (policyOnly)
             {
                 if (step.Outcome != IdentityReadOutcome.PolicyEvaluated || step.ExpectedAllowed is null || step.Binding?.Provenance != binding ||
@@ -96,9 +118,16 @@ public sealed class TraceFindingEvidence
                 definition with { IntendedValue = null }, step.Order, step.Actor, step.ExpectedAllowed, step.Outcome, status,
                 binding, owner, parent, step.Binding?.Selection, policyOnly ? null : evidence,
                 policyOnly ? null : step.Verdict, saved.Length == 1 ? saved[0].Cleanup : null));
+            if (status != TraceEvidenceStatus.Incomplete && step.Outcome is IdentityReadOutcome.Verified or IdentityReadOutcome.PolicyEvaluated)
+                completed.Add(definition.Id);
         }
 
-        return new(sequenceId, execution, result.Outcome, relationships, [.. traces], [.. diagnostics]) { Bindings = result.Bindings };
+        return new(sequenceId, execution, result.Outcome, relationships, [.. traces], [.. diagnostics])
+        {
+            Bindings = result.Bindings,
+            Workflow = result.Workflow,
+            ExecutionDiagnostics = result.Diagnostics
+        };
     }
 
     public HistoricalFindingTrace FromRecorded(RecordedEvidenceArtifact artifact)
@@ -140,7 +169,7 @@ public sealed class TraceFindingEvidence
                 selected.Selection.Case.OperationKey == definition.OperationKey && selected.Selection.Case.Rule == evidence.Rule &&
                 selected.Selection.Case.ExpectedAllowed == step.ExpectedAllowed && selected.Resource.OwnerId == owner.Id &&
                 selected.Resource.OrganizationId == owner.OrganizationId && assessment.Read is { } read &&
-                read.TestUser == definition.Actor && read.Response == step.Observation && read.ReadEvidence == step.Evidence?.Details &&
+                read.TestUser == definition.Actor && read.Response == step.Observation && read.PreparedEvidence == step.Evidence &&
                 read.Method == selected.Selection.Operation.Method &&
                 read.Path == selected.Selection.Operation.Path.Replace("{id}", selected.Resource.Id, StringComparison.Ordinal);
 
@@ -153,6 +182,9 @@ public sealed class TraceFindingEvidence
             evidence.MutationOrders is not { } orders ||
             RecordedObservationValidation.Ordered(orders.Before, orders.Operation, orders.After) != WriteEvidenceIssue.None ||
             orders.Before <= binding.ObservationOrder || orders.After > lifecycle.Events.Length ||
+            (assessment.Write?.BeforeOrder ?? assessment.Delete?.BeforeOrder) != orders.Before ||
+            (assessment.Write?.AfterOrder ?? assessment.Delete?.AfterOrder) != orders.After ||
+            orders.Before != orders.Operation - 1 || orders.After != orders.Operation + 1 ||
             (assessment.Write?.OperationOrder ?? assessment.Delete?.OperationOrder) != orders.Operation)
             return false;
 
@@ -160,6 +192,34 @@ public sealed class TraceFindingEvidence
         return MatchesEvent(lifecycle.Events, orders.Before, definition.Resource, "Observe") &&
             MatchesEvent(lifecycle.Events, orders.Operation, definition.Resource, deleting ? "Delete" : "Update") &&
             MatchesEvent(lifecycle.Events, orders.After, definition.Resource, deleting ? "VerifyAbsent" : "Observe");
+    }
+
+    private static bool MatchesReadPlan(IdentityReadStepResult step, LifecycleReadBinding read, ReadSequenceActor actor,
+        LifecycleResourceBinding? binding, ReadSequenceActor? owner, OpenApiWorkflowResult? workflow) =>
+        binding is not null && owner is not null && read.Provenance == binding &&
+        read.Resource.Id == binding.Identity.Id.ToString("N") && read.Resource.ResourceType == "document" &&
+        binding.Identity.Type == RelatedResourceType.Document &&
+        read.Resource.OwnerId == owner.Id && read.Resource.OrganizationId == owner.OrganizationId &&
+        read.Selection.Case.OperationKey == step.Step.OperationKey && read.Selection.Case.ExpectedAllowed == step.ExpectedAllowed &&
+        read.Selection.Case.Context == AnalyzeOpenApiCoverage.Classify(actor.Id, actor.OrganizationId, read.Resource) &&
+        workflow?.Plan?.Cases.Contains(read.Selection.Case) == true;
+
+    private static bool HasOrderedAbsence(LifecycleReadHistory lifecycle, ImmutableArray<LifecycleResourceBinding> bindings)
+    {
+        var absence = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var index = 0; index < lifecycle.Events.Length; index++)
+        {
+            var item = lifecycle.Events[index];
+            if (item.Order != index + 1)
+                return false;
+            if (item.Operation is "VerifyAbsent" or "CleanupVerifyAbsent" && item.Outcome == "Absent" &&
+                !absence.TryAdd(item.Resource, item.Order))
+                return false;
+        }
+
+        return bindings.All(binding => absence.TryGetValue(binding.LogicalResourceId, out var order) && order > binding.ObservationOrder) &&
+            lifecycle.Relationships.All(edge => absence.TryGetValue(edge.Source, out var dependent) &&
+                absence.TryGetValue(edge.Target, out var prerequisite) && dependent < prerequisite);
     }
 
     private static bool MatchesEvent(ImmutableArray<RelatedResourceEvent> events, int order, string resource, string operation) =>

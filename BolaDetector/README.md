@@ -388,6 +388,10 @@ dotnet run --project src/BolaDetector.Demo -c Release --no-build -- --finding-re
 
 Demonstracija poredi Read, Write i Delete dokaze iz prvog izvršavanja i svježeg ponavljanja s novim resursima. Nevlasnički koraci ostaju logičke odluke, a pokušaj odabira takvog koraka za reprodukciju prijavljuje `Unsupported`. [Izvještaj faze 8.6.6](docs/implementation-v8-6-6-finding-traceability-and-reproduction.md)
 
+### Validacija integrisanog jezgra
+
+Ista komanda `--finding-reproduction-demo` prikazuje ishod integracije, OpenAPI faze oba izvršavanja, potpunost sljedivosti i nezavisnost vezivanja resursa. Izvještaj faze 8.6.7 opisuje provjerene invarijante, pokrivenost zahtjeva teze i preduslove za minimizaciju. [Izvještaj faze 8.6.7](docs/implementation-v8-6-7-core-integration-validation.md)
+
 ## Ostali dijelovi šablona
 
 Glavni `BolaDetector.Api` ima MySQL/EF Core/Identity osnovu i nije potreban za demo. Za bazu i migracije:

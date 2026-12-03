@@ -50,6 +50,7 @@ public sealed record ReproductionPreparation(AuthorizedReproductionDefinition? D
 public sealed record AuthorizedReproductionResult(ReproductionOutcome Outcome, RuntimeFindingTrace? Original, RuntimeFindingTrace? Fresh,
     LifecycleReadHistory? Cleanup, ImmutableArray<TraceDiagnostic> Diagnostics)
 {
+    public OpenApiWorkflowResult? Workflow { get; init; }
     public string Scope => "Fresh execution of supported authorized operations. Policy-only expectations stay logical.";
 }
 
@@ -96,7 +97,8 @@ public sealed class ReproduceAuthorizedSequence(RunMultiIdentityReadSequence run
         if (result.Outcome == OpenApiLifecycleReadOutcome.Invalid)
             return Finish(ReproductionOutcome.InvalidInput, null, MapDiagnostics(result));
         if (result.Outcome == OpenApiLifecycleReadOutcome.Cancelled || result.Lifecycle is null || result.Lifecycle.Failure is not null)
-            return Finish(ReproductionOutcome.ExecutionFailed, null, MapDiagnostics(result));
+            return Finish(ReproductionOutcome.ExecutionFailed, result.Steps.Any(step => step.RuntimeEvidence is not null)
+                ? trace.FromRuntime(definition.SequenceId, result) : null, MapDiagnostics(result));
 
         var fresh = trace.FromRuntime(definition.SequenceId, result);
         if (fresh.ExecutionId == definition.OriginalExecutionId ||
@@ -118,12 +120,15 @@ public sealed class ReproduceAuthorizedSequence(RunMultiIdentityReadSequence run
             ? ReproductionOutcome.ReproducedAuthorizedBehavior : ReproductionOutcome.Incomplete, fresh, MapDiagnostics(result));
 
         AuthorizedReproductionResult Finish(ReproductionOutcome outcome, RuntimeFindingTrace? freshTrace,
-            ImmutableArray<TraceDiagnostic> diagnostics) => new(outcome, definition.Original, freshTrace, result.Lifecycle, diagnostics);
+            ImmutableArray<TraceDiagnostic> diagnostics) =>
+            new(outcome, definition.Original, freshTrace, result.Lifecycle, diagnostics) { Workflow = result.Workflow };
     }
 
     public static ImmutableArray<TraceDiagnostic> Compare(RuntimeFindingTrace original, RuntimeFindingTrace fresh)
     {
         var differences = ImmutableArray.CreateBuilder<TraceDiagnostic>();
+        if (original.Steps.IsDefault || fresh.Steps.IsDefault || original.Relationships.IsDefault || fresh.Relationships.IsDefault)
+            return [new("FR_SEQUENCE", null, "The logical steps or relationships are unavailable.")];
         if (original.SequenceId != fresh.SequenceId || original.Steps.Length != fresh.Steps.Length ||
             !original.Relationships.SequenceEqual(fresh.Relationships))
             differences.Add(new("FR_SEQUENCE", null, "The logical execution or resource graph differs."));
@@ -136,7 +141,8 @@ public sealed class ReproduceAuthorizedSequence(RunMultiIdentityReadSequence run
                 before.Resource?.Organization != after.Resource?.Organization ||
                 before.ExpectedAllowed != after.ExpectedAllowed || before.OpenApiOperation?.Operation != after.OpenApiOperation?.Operation ||
                 before.OpenApiOperation?.DeclaredPath != after.OpenApiOperation?.DeclaredPath ||
-                before.OpenApiOperation?.Case.Context != after.OpenApiOperation?.Case.Context)
+                before.OpenApiOperation?.Case.Context != after.OpenApiOperation?.Case.Context ||
+                before.OpenApiOperation?.Case.Rule != after.OpenApiOperation?.Case.Rule)
                 differences.Add(new("FR_CONTEXT", before.Step.Id, "The logical operation, actor, ownership or authorization context differs."));
             if (before.EvidenceStatus != after.EvidenceStatus || before.Verdict != after.Verdict || !Equivalent(before.Evidence, after.Evidence))
                 differences.Add(new("FR_EVIDENCE", before.Step.Id, "The source, completeness or semantic comparison differs."));
@@ -192,7 +198,8 @@ public sealed class ReproduceAuthorizedSequence(RunMultiIdentityReadSequence run
 
     private static bool SameDefinition(IdentityReadStep a, IdentityReadStep b) =>
         a.Id == b.Id && a.Resource == b.Resource && a.Actor == b.Actor && a.OperationKey == b.OperationKey &&
-        a.Operation == b.Operation && a.Mode == b.Mode && a.DependsOn.SequenceEqual(b.DependsOn);
+        a.Operation == b.Operation && a.Mode == b.Mode && !a.DependsOn.IsDefault && !b.DependsOn.IsDefault &&
+        a.DependsOn.SequenceEqual(b.DependsOn);
 
     private static ReproductionPreparation Reject(ReproductionOutcome outcome, string code, string message) =>
         new(null, outcome, [new(code, null, message)]);

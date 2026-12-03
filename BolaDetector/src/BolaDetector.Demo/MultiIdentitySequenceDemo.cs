@@ -57,13 +57,36 @@ internal static class MultiIdentitySequenceDemo
         var negative = reproduction.Prepare(sequenceId, "cross-organization-policy", original);
         var fresh = preparation.Definition is null ? null :
             await reproduction.ExecuteAsync(args[0], args[1], preparation.Definition, cancellationToken);
+        var freshTrace = fresh?.Fresh;
         Console.WriteLine(JsonSerializer.Serialize(new
         {
+            Outcome = fresh?.Outcome ?? preparation.Rejection,
             Original = trace,
             OriginalCleanup = original.Lifecycle,
             Preparation = preparation,
             NegativeCase = negative,
-            Reproduction = fresh
+            Reproduction = fresh,
+            Limitations = new[]
+            {
+                "OpenAPI runtime dispatch covers the supported local owner Read.",
+                "Write and Delete use controlled attachment operations.",
+                "Denied expectations remain policy-only.",
+                "Actual vulnerability reproduction and sequence minimization remain outstanding."
+            },
+            Validation = new
+            {
+                OriginalTraceComplete = trace.Complete,
+                FreshTraceComplete = freshTrace?.Complete,
+                FreshBindingsIndependent = freshTrace is { ExecutionId: not null } &&
+                    trace.ExecutionId.HasValue && !trace.Bindings.IsEmpty && !freshTrace.Bindings.IsEmpty
+                    ? (bool?)(trace.ExecutionId != freshTrace.ExecutionId && !trace.Bindings.Select(binding => binding.Identity.Id)
+                        .Intersect(freshTrace.Bindings.Select(binding => binding.Identity.Id)).Any())
+                    : null,
+                OriginalEvidence = trace.Steps.ToLookup(step => step.EvidenceStatus)
+                    .Select(group => new { Status = group.Key, Count = group.Count() }),
+                FreshEvidence = freshTrace?.Steps.ToLookup(step => step.EvidenceStatus)
+                    .Select(group => new { Status = group.Key, Count = group.Count() })
+            }
         }, options));
         if (cancellationToken.IsCancellationRequested)
             return 130;
