@@ -16,6 +16,21 @@ public sealed class JsonMultiIdentityReadSequenceLoader
     public Task<MultiIdentityReadSequence> LoadAsync(string path, CancellationToken cancellationToken) =>
         LoadAsync<MultiIdentityReadSequence>(path, cancellationToken);
 
+    public Task<FixtureReadCapture> LoadCaptureAsync(string path, CancellationToken cancellationToken) =>
+        LoadCaptureAsync(path, discardUnrecognizedFields: false, cancellationToken);
+
+    public async Task<FixtureReadCapture> LoadCaptureAsync(string path, bool discardUnrecognizedFields, CancellationToken cancellationToken)
+    {
+        await using var input = File.OpenRead(path);
+        if (input.Length > 512 * 1024)
+            throw new JsonException("Fixture capture exceeds the supported size.");
+        var options = discardUnrecognizedFields
+            ? new JsonSerializerOptions(Options) { UnmappedMemberHandling = JsonUnmappedMemberHandling.Skip }
+            : Options;
+        return await JsonSerializer.DeserializeAsync<FixtureReadCapture>(input, options, cancellationToken)
+            ?? throw new JsonException("A fixture capture is required.");
+    }
+
     public async Task<LifecycleGenerationConfiguration> LoadGenerationAsync(string path, CancellationToken cancellationToken)
     {
         var input = await LoadAsync<GenerationInput>(path, cancellationToken);

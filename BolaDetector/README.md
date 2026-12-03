@@ -424,6 +424,14 @@ dotnet run --project src/BolaDetector.Demo -c Release --no-build -- --runtime-st
 
 Objedinjeni autorizacioni izvještaj pokriva dva vlasnička Read koraka te Write i Delete priloga s tačnim redoslijedom nezavisnih opažanja. Nevlasnički slučajevi ostaju logički. [Izvještaj faze 8.7.3](docs/implementation-v8-7-3-runtime-state-change-verification.md)
 
+### Provjera prethodno prikupljenih HTTP opažanja
+
+Komanda `--controlled-authorization-verification-demo` prihvata opcioni četvrti argument s lokalnim JSON snimkom opažanja. U tom režimu validira OpenAPI i prikazuje korelaciju, dokaze i presudu bez pokretanja HTTP ili lifecycle izvršavanja. [Format snimka i ograničenja](docs/implementation-v8-7-5-runtime-evidence-integration-and-traceability.md)
+
+Opcije `--redact-to` i `--review-redacted` iste komande izvoze i provjeravaju verzionirani artefakt bez tijela odgovora i zaglavlja. [Upute za redigovanje i provjeru integriteta](docs/implementation-v8-7-6-redacted-capture-provenance-and-integrity.md)
+
+Opcija `--compare-captures` poredi dva nezavisno prikupljena snimka offline. [Poređenje dokaza i granice reprodukcije](docs/implementation-v8-8-finding-evidence-comparison.md)
+
 ## Ostali dijelovi šablona
 
 Glavni `BolaDetector.Api` ima MySQL/EF Core/Identity osnovu i nije potreban za demo. Za bazu i migracije:

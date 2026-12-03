@@ -12,7 +12,11 @@ internal static class MultiIdentitySequenceDemo
     internal static async Task<int> RunAsync(string[] args, CancellationToken cancellationToken, bool runtimeEvidence = false,
         bool reproduce = false, bool generate = false, bool verification = false, bool stateChanges = false)
     {
-        if (args.Length != 3)
+        var captureMode = verification && !stateChanges &&
+            (args.Length == 4 || (args.Length == 5 && args[4] == "--review-redacted") ||
+                (args.Length == 7 && args[4] == "--redact-to") ||
+                (args.Length == 8 && args[4] == "--compare-captures"));
+        if (args.Length != 3 && !captureMode)
             throw new ArgumentException("Provide the local CRUD OpenAPI specification, mapping and sequence paths.");
 
         var services = new ServiceCollection().AddBolaDetection().AddOpenApiWorkflowValidation().AddLocalHttpRelatedResourceSequences();
@@ -27,7 +31,10 @@ internal static class MultiIdentitySequenceDemo
             services.AddSingleton<TraceFindingEvidence>();
         }
         if (verification)
+        {
             services.AddTransient<VerifyControlledAuthorization>();
+            services.AddTransient<CompareFindingCaptures>();
+        }
         if (reproduce)
         {
             services.AddSingleton<TraceFindingEvidence>();
@@ -62,9 +69,33 @@ internal static class MultiIdentitySequenceDemo
         CancellationToken cancellationToken)
     {
         LifecycleGenerationConfiguration configuration;
+        FixtureReadCapture? capture = null;
+        FixtureReadCapture? comparisonCapture = null;
+        VulnerabilityFinding? finding = null;
+        RedactedCaptureArtifact? redacted = null;
+        CaptureExportMetadata? export = null;
         try
         {
-            configuration = await new JsonMultiIdentityReadSequenceLoader().LoadGenerationAsync(args[2], cancellationToken);
+            var loader = new JsonMultiIdentityReadSequenceLoader();
+            configuration = await loader.LoadGenerationAsync(args[2], cancellationToken);
+            if (args.Length == 5)
+                redacted = await new RedactedCaptureJson().LoadVerifiedAsync(args[3], cancellationToken);
+            else if (args.Length >= 4)
+                capture = await loader.LoadCaptureAsync(args[3], discardUnrecognizedFields: args.Length == 7, cancellationToken);
+            if (args.Length == 7)
+                export = await new RedactedCaptureJson().LoadExportMetadataAsync(args[6], cancellationToken);
+            if (args.Length == 8)
+            {
+                if (!Guid.TryParse(args[6], out var findingId) || !Guid.TryParse(args[7], out var originalExecutionId))
+                    throw new ArgumentException("Finding and original execution GUIDs are required.");
+                finding = new(findingId, originalExecutionId, FindingVerdict.ConfirmedViolation, "");
+                comparisonCapture = await loader.LoadCaptureAsync(args[5], cancellationToken);
+            }
+        }
+        catch (InvalidDataException error)
+        {
+            Console.WriteLine(JsonSerializer.Serialize(new { Diagnostic = new TraceDiagnostic("CV_ARTIFACT", null, error.Message) }, options));
+            return 1;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
         {
@@ -74,13 +105,75 @@ internal static class MultiIdentitySequenceDemo
                 {
                     Outcome = ExecutableGenerationOutcome.Invalid,
                     Diagnostics = new[] { new OpenApiInspectionDiagnostic("EG_INPUT", OpenApiDiagnosticSeverity.Error, "$",
-                        "The local lifecycle generation configuration could not be read or did not match its JSON contract.") }
+                        "The local lifecycle configuration or captured observations could not be read.") }
                 }
             }, options));
             return 1;
         }
 
         var generated = await services.GetRequiredService<GenerateExecutableSequence>().ExecuteAsync(args[0], args[1], configuration, cancellationToken);
+        if (comparisonCapture is not null)
+        {
+            var comparison = services.GetRequiredService<CompareFindingCaptures>().Execute(generated, finding!, capture!, comparisonCapture);
+            Console.WriteLine(JsonSerializer.Serialize(new { Workflow = generated.Workflow?.Outcome, Comparison = comparison }, options));
+            return generated.Outcome switch
+            {
+                ExecutableGenerationOutcome.Invalid => 1,
+                ExecutableGenerationOutcome.Cancelled => 130,
+                _ => comparison.Outcome switch
+                {
+                    FindingCaptureComparisonOutcome.ConsistentEvidence => 0,
+                    FindingCaptureComparisonOutcome.InvalidReference => 1,
+                    _ => 2
+                }
+            };
+        }
+        if (capture is not null || redacted is not null)
+        {
+            var verifier = services.GetRequiredService<VerifyControlledAuthorization>();
+            var correlation = redacted is null
+                ? verifier.FromCapture(generated, capture!)
+                : verifier.FromRedactedCapture(generated, redacted.Payload);
+            if (export is not null)
+            {
+                var payload = verifier.PrepareRedactedCapture(generated, capture!, export.Producer, DateTimeOffset.UtcNow);
+                if (payload is null)
+                {
+                    Console.WriteLine(JsonSerializer.Serialize(new { correlation.Diagnostic }, options));
+                    return 2;
+                }
+                try
+                {
+                    redacted = await new RedactedCaptureJson().WriteAsync(args[5], payload, export.Secrets, cancellationToken);
+                    correlation = verifier.FromRedactedCapture(generated, redacted.Payload);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+                {
+                    Console.WriteLine(JsonSerializer.Serialize(new
+                    {
+                        Diagnostic = new TraceDiagnostic("CV_EXPORT", null, "The redacted capture could not be exported.")
+                    }, options));
+                    return 1;
+                }
+            }
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                Generation = redacted is null ? (object)generated : new { generated.Outcome, generated.Workflow, generated.Diagnostics },
+                LogicalVerification = verifier.FromExecution(generated, null),
+                CapturedVerification = correlation.Verification,
+                correlation.Diagnostic,
+                RedactedCapture = redacted,
+                Cleanup = "Unavailable in the supplied evidence",
+                Limitation = "Capture metadata is supplied by its producer. A digest checks integrity without authenticating the producer. Review executes no HTTP requests."
+            }, options));
+            return generated.Outcome switch
+            {
+                ExecutableGenerationOutcome.Invalid => 1,
+                ExecutableGenerationOutcome.Cancelled => 130,
+                _ => correlation.Verification?.EvidenceStatus == TraceEvidenceStatus.Complete ? 0 : 2
+            };
+        }
+
         var execution = generated.SequenceValidated
             ? await services.GetRequiredService<RunMultiIdentityReadSequence>().ExecuteGeneratedAsync(generated, cancellationToken)
             : null;

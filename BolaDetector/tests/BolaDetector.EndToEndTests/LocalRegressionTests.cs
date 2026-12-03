@@ -601,6 +601,92 @@ public class LocalRegressionTests
         }
     }
 
+    [Test]
+    public async Task Demo_RedactsCaptureAndRejectsModifiedArtifactOffline()
+    {
+        var directory = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "BolaDetector.sln")))
+            directory = directory.Parent;
+        var configs = Path.Combine(directory!.FullName, "configs");
+        var spec = Path.Combine(configs, "openapi-lifecycle-read.yaml");
+        var mapping = Path.Combine(configs, "multi-identity-read-mapping.json");
+        var lifecycle = Path.Combine(configs, "executable-sequence-lifecycle.json");
+        using var workflow = await InspectAsync(spec, 0, "--validate-openapi-workflow", mapping);
+        var policy = workflow.RootElement.GetProperty("Plan").GetProperty("Cases").EnumerateArray()
+            .Single(item => item.GetProperty("Context").GetString() == "SameOrganizationNonOwner");
+        var caseId = policy.GetProperty("Id").GetString();
+        var operationKey = policy.GetProperty("OperationKey").GetString();
+        var ownerOrg = Guid.Parse("00000000-0000-0000-0000-000000000001");
+        var id = Guid.NewGuid().ToString("N");
+        var executionId = Guid.NewGuid();
+        var body = JsonSerializer.Serialize(new { id, title = "private-protected-value", token = "private-response-token" });
+        var capturePath = Path.Combine(workspace.FullName, "capture.json");
+        var producerPath = Path.Combine(workspace.FullName, "producer.json");
+        var artifactPath = Path.Combine(workspace.FullName, "redacted.json");
+        await File.WriteAllTextAsync(capturePath, JsonSerializer.Serialize(new
+        {
+            caseId,
+            logicalResource = "alice-document",
+            source = "Synthetic",
+            observations = new[] { Observation("alice", 200, body, 1), Observation("bob", 403, "", 2) }
+        }));
+        await File.WriteAllTextAsync(producerPath, """
+            {"producer":{"sourceId":"local-case","producer":"test-harness","producerVersion":"1"},"secrets":["private-response-token"]}
+            """);
+
+        using var exported = await VerifyAsync(capturePath, 0, "--redact-to", artifactPath, producerPath);
+        var artifactText = await File.ReadAllTextAsync(artifactPath);
+        using var reviewed = await VerifyAsync(artifactPath, 0, "--review-redacted");
+        foreach (var result in new[] { exported, reviewed })
+        {
+            var verification = result.RootElement.GetProperty("CapturedVerification");
+            Assert.That(verification.GetProperty("Outcome").GetString(), Is.EqualTo("Enforced"));
+            Assert.That(verification.GetProperty("EvidenceStatus").GetString(), Is.EqualTo("Complete"));
+            Assert.That(verification.GetProperty("ExecutionId").GetGuid(), Is.EqualTo(executionId));
+            Assert.That(result.RootElement.GetProperty("RedactedCapture").GetProperty("Sha256").GetString(), Has.Length.EqualTo(64));
+        }
+        foreach (var text in new[] { artifactText, exported.RootElement.GetRawText(), reviewed.RootElement.GetRawText() })
+            Assert.That(text, Does.Not.Contain("private-protected-value").And.Not.Contain("private-response-token")
+                .And.Not.Contain("private-header-value").And.Not.Contain("private-cookie-value"));
+
+        var changed = JsonNode.Parse(artifactText)!;
+        changed["payload"]!["producer"]!["producer"] = "modified-producer";
+        await File.WriteAllTextAsync(artifactPath, changed.ToJsonString());
+        using var rejected = await VerifyAsync(artifactPath, 1, "--review-redacted");
+        Assert.That(rejected.RootElement.GetProperty("Diagnostic").GetProperty("Code").GetString(), Is.EqualTo("CV_ARTIFACT"));
+
+        object Observation(string actor, int status, string content, int order) => new
+        {
+            method = "GET",
+            operationKey,
+            owner = "alice",
+            organizationId = ownerOrg,
+            actorOrganizationId = ownerOrg,
+            order,
+            observation = new
+            {
+                executionId,
+                actor,
+                resourceId = id,
+                response = new
+                {
+                    path = "/documents/" + id,
+                    body = content,
+                    headers = new { Authorization = "private-header-value", Cookie = "private-cookie-value" },
+                    observation = new { statusCode = status, bodyBytes = content.Length }
+                }
+            }
+        };
+
+        async Task<JsonDocument> VerifyAsync(string input, int expectedExit, params string[] options)
+        {
+            await using var process = await TestProcess.StartAsync("src", "BolaDetector.Demo", workspace.FullName,
+                ["--controlled-authorization-verification-demo", spec, mapping, lifecycle, input, .. options]);
+            Assert.That(await process.WaitForExitAsync(), Is.EqualTo(expectedExit), process.Diagnostics);
+            return JsonDocument.Parse(process.StandardOutput);
+        }
+    }
+
     private async Task<JsonDocument> InspectAsync(string path, int exitCode, string command = "--inspect-openapi",
         params string[] additionalArguments)
     {

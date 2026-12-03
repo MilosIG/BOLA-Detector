@@ -16,6 +16,24 @@ namespace BolaDetector.IntegrationTests;
 
 public class DocumentCrudTests
 {
+    [TestCase("alice", "org-a", true)]
+    [TestCase("bob", "org-a", false)]
+    [TestCase("carol", "org-b", false)]
+    [TestCase("alice", "org-b", false)]
+    public void DocumentReadPolicy_MatchesOracle(string name, string organization, bool allowed)
+    {
+        var ownerId = Guid.NewGuid();
+        var ownerOrganization = Guid.NewGuid();
+        var actor = new TestIdentity(name == "alice" ? ownerId : Guid.NewGuid(),
+            organization == "org-a" ? ownerOrganization : Guid.NewGuid(), "member", "");
+        var document = new TestDocument("policy-document", "alice", "org-a", "Fixture title");
+        var resource = new TestResource(document.Id, ownerId, ownerOrganization, "document");
+        var rule = new AccessRule("document", "read", RequireOwner: true, RequireSameOrganization: true);
+
+        Assert.That(new AuthorizationOracle().IsAllowed(actor, resource, rule), Is.EqualTo(allowed));
+        Assert.That(document.CanBeReadBy(name, organization), Is.EqualTo(allowed));
+    }
+
     [Test]
     public async Task CorrelatedCreate_WhenConcurrentOrRepeated_UsesOneOwnerScopedIntentAndRetainsTombstone()
     {
@@ -253,34 +271,81 @@ public class DocumentCrudTests
         Assert.That(created.StatusCode, Is.EqualTo(HttpStatusCode.Created));
         var document = (await created.Content.ReadFromJsonAsync<TestDocument>())!;
         var location = created.Headers.Location;
-        using var read = await bob.GetAsync(location);
-        using var update = await bob.PutAsJsonAsync(location, new { title = "Changed" });
-        using var delete = await bob.DeleteAsync(location);
-        using var legacy = await bob.GetAsync($"/vulnerable/documents/{document.Id}");
-
-        Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
-        Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
-        Assert.That(delete.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
-        Assert.That(legacy.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
-        using var baselineResponse = await alice.GetAsync(location);
-        baselineResponse.EnsureSuccessStatusCode();
-        Assert.That(await baselineResponse.Content.ReadFromJsonAsync<TestDocument>(), Is.EqualTo(document));
-        var generated = await MultiIdentityReadSequenceTests.GenerateFixtureForVerification();
-        var policy = generated.LogicalOnlyCases.Single(item => item.Context == AuthorizationContext.SameOrganizationNonOwner);
         var execution = Guid.NewGuid();
-        var verifier = new VerifyControlledAuthorization(new AuthorizationOracle(), new JsonReadEvidenceVerifier(), new());
-        var verification = verifier.FromFixture(generated, policy, "alice-document", AuthorizationEvidenceSource.ControlledIntegrationTest,
-            await Capture("alice", baselineResponse), await Capture("bob", read));
-        Assert.That(verification.ExpectedAllowed, Is.False);
-        Assert.That(verification.Outcome, Is.EqualTo(AuthorizationVerificationOutcome.Enforced));
-        Assert.That(verification.Source, Is.EqualTo(AuthorizationEvidenceSource.ControlledIntegrationTest));
-        Assert.That(verification.ResourceId, Is.EqualTo(document.Id));
+        HttpStatusCode cleanupStatus;
+        try
+        {
+            using var read = await bob.GetAsync(location);
+            using var update = await bob.PutAsJsonAsync(location, new { title = "Changed" });
+            using var delete = await bob.DeleteAsync(location);
+            using var legacy = await bob.GetAsync($"/vulnerable/documents/{document.Id}");
 
-        async Task<FixtureReadObservation> Capture(string actor, HttpResponseMessage response)
+            Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+            Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+            Assert.That(delete.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+            Assert.That(legacy.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+            using var baselineResponse = await alice.GetAsync(location);
+            baselineResponse.EnsureSuccessStatusCode();
+            Assert.That(await baselineResponse.Content.ReadFromJsonAsync<TestDocument>(), Is.EqualTo(document));
+            var generated = await MultiIdentityReadSequenceTests.GenerateFixtureForVerification();
+            var policy = generated.LogicalOnlyCases.Single(item => item.Context == AuthorizationContext.SameOrganizationNonOwner);
+            var verifier = new VerifyControlledAuthorization(new AuthorizationOracle(), new JsonReadEvidenceVerifier(), new());
+            var capture = new FixtureReadCapture(policy.Id, "alice-document", AuthorizationEvidenceSource.ControlledIntegrationTest,
+                [await Capture(baselineResponse, order: 2), await Capture(read, order: 1)]);
+            var verification = verifier.FromCapture(generated, capture).Verification!;
+            Assert.That(verification.ExpectedAllowed, Is.False);
+            Assert.That(verification.Outcome, Is.EqualTo(AuthorizationVerificationOutcome.Enforced));
+            Assert.That(verification.Source, Is.EqualTo(AuthorizationEvidenceSource.ControlledIntegrationTest));
+            Assert.That(verification.ResourceId, Is.EqualTo(document.Id));
+            Assert.That(verification.ExecutionId, Is.EqualTo(execution));
+            Assert.That(verification.Actor!.Name, Is.EqualTo("bob"));
+            Assert.That(verification.Owner!.Name, Is.EqualTo("alice"));
+            Assert.That(verification.Observation, Is.EqualTo(new ResponseObservation(403, 0, null)));
+            Assert.That(verification.Capture!.Method, Is.EqualTo("GET"));
+            Assert.That(verification.Capture.Route, Is.EqualTo(location!.OriginalString));
+            Assert.That(verification.Capture.Order, Is.EqualTo(1));
+            Assert.That(verification.Capture.BaselineOrder, Is.EqualTo(2));
+
+            var actual = capture.Observations[1];
+            var badOperation = capture with { Observations = capture.Observations.SetItem(1, actual with { OperationKey = "GET /other" }) };
+            var badOwner = capture with { Observations = capture.Observations.SetItem(1, actual with { Owner = "bob" }) };
+            var duplicate = capture with { Observations = [.. capture.Observations, actual] };
+            Assert.That(verifier.FromCapture(generated, badOperation).Diagnostic!.Code, Is.EqualTo("CV_CAPTURE_SCOPE"));
+            Assert.That(verifier.FromCapture(generated, badOwner).Diagnostic!.Code, Is.EqualTo("CV_CAPTURE_SCOPE"));
+            Assert.That(verifier.FromCapture(generated, duplicate).Diagnostic!.Code, Is.EqualTo("CV_PAIR"));
+            foreach (var mismatch in new[]
+            {
+                actual.Observation with { Actor = "alice" },
+                actual.Observation with { ExecutionId = Guid.NewGuid() },
+                actual.Observation with { ResourceId = Guid.NewGuid().ToString("N") }
+            })
+            {
+                var changed = capture with { Observations = capture.Observations.SetItem(1, actual with { Observation = mismatch }) };
+                var rejected = verifier.FromCapture(generated, changed).Verification!;
+                Assert.That(rejected.Outcome, Is.EqualTo(AuthorizationVerificationOutcome.Limited));
+                Assert.That(rejected.Observation, Is.Null);
+            }
+            var missing = capture with { Observations = [actual] };
+            Assert.That(verifier.FromCapture(generated, missing).Diagnostic!.Code, Is.EqualTo("CV_PAIR"));
+        }
+        finally
+        {
+            using var cleanup = await alice.DeleteAsync(location);
+            cleanupStatus = cleanup.StatusCode;
+        }
+        Assert.That(cleanupStatus, Is.EqualTo(HttpStatusCode.NoContent));
+        using var absent = await alice.GetAsync(location);
+        Assert.That(absent.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+
+        async Task<CapturedFixtureRead> Capture(HttpResponseMessage response, int order)
         {
             var body = await response.Content.ReadAsStringAsync();
-            return new(execution, actor, document.Id, new(response.RequestMessage!.RequestUri!.AbsolutePath,
-                new((int)response.StatusCode, System.Text.Encoding.UTF8.GetByteCount(body), null), body));
+            var request = response.RequestMessage!;
+            var actor = request.Headers.GetValues("X-Test-User").Single();
+            var organization = Guid.Parse("00000000-0000-0000-0000-000000000001");
+            return new(request.Method.Method, "GET /documents/{documentId}", document.Owner, organization, organization,
+                new(execution, actor, document.Id, new(request.RequestUri!.AbsolutePath,
+                    new((int)response.StatusCode, System.Text.Encoding.UTF8.GetByteCount(body), null), body)), Order: order);
         }
     }
 

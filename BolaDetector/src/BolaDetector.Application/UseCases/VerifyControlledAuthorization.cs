@@ -20,7 +20,19 @@ public sealed record AuthorizationVerification(string CaseId, string OperationKe
     public RecordedWriteAssessment? Write { get; init; }
     public RecordedDeleteAssessment? Delete { get; init; }
     public RuntimeMutationOrders? MutationOrders { get; init; }
+    public CapturedReadProvenance? Capture { get; init; }
+    internal PreparedCaptureComparison? PreparedCapture { get; init; }
 }
+
+public sealed record CapturedReadProvenance(string Method, string Route, int? Order, DateTimeOffset? Timestamp,
+    int? BaselineOrder, DateTimeOffset? BaselineTimestamp);
+
+// Transient input. Response bodies are available only to the existing evidence verifier.
+public sealed record CapturedFixtureRead(string Method, string OperationKey, string Owner, Guid OrganizationId,
+    Guid ActorOrganizationId, FixtureReadObservation Observation, int? Order = null, DateTimeOffset? Timestamp = null);
+public sealed record FixtureReadCapture(string CaseId, string LogicalResource, AuthorizationEvidenceSource Source,
+    ImmutableArray<CapturedFixtureRead> Observations);
+public sealed record FixtureReadCorrelation(AuthorizationVerification? Verification, TraceDiagnostic? Diagnostic);
 
 public sealed record PreparedStateChangeVerification(string AssessmentId, AuthorizationEvidenceSource Source,
     AuthorizationContext Context, Guid ActorOrganizationId, AccessRule? Rule, AuthorizationVerificationOutcome Outcome,
@@ -38,6 +50,86 @@ public sealed class VerifyControlledAuthorization(IAuthorizationOracle oracle, I
 {
     public VerifyControlledAuthorization(IAuthorizationOracle oracle, IReadEvidenceVerifier evidence, TraceFindingEvidence tracer)
         : this(oracle, evidence, tracer, null) { }
+
+    public FixtureReadCorrelation FromCapture(ExecutableSequenceGeneration generation, FixtureReadCapture capture) =>
+        CorrelateCapture(generation, capture, null);
+
+    public RedactedCapturePayload? PrepareRedactedCapture(ExecutableSequenceGeneration generation, FixtureReadCapture capture,
+        CaptureProducer producer, DateTimeOffset createdAt)
+    {
+        var result = FromCapture(generation, capture).Verification;
+        if (result is not { ExecutionId: { } executionId, Capture: not null, PreparedCapture: { } comparison })
+            return null;
+        return new(1, 1, producer, executionId, createdAt, capture.CaseId, capture.LogicalResource, capture.Source,
+            [.. capture.Observations.Select(item => new RedactedReadObservation(item.Observation.ExecutionId, item.Method,
+                item.Observation.Response.Path, item.OperationKey, item.Observation.Actor, item.Observation.ResourceId,
+                item.Owner, item.OrganizationId, item.ActorOrganizationId, item.Observation.Response.Observation.StatusCode,
+                item.Observation.Response.Observation.BodyBytes, item.Observation.Response.Observation.Error is not null,
+                item.Order, item.Timestamp))], comparison);
+    }
+
+    public FixtureReadCorrelation FromRedactedCapture(ExecutableSequenceGeneration generation, RedactedCapturePayload capture) =>
+        CorrelateCapture(generation, new(capture.CaseId, capture.LogicalResource, capture.Source,
+            [.. capture.Observations.Select(item => new CapturedFixtureRead(item.Method, item.OperationKey, item.Owner,
+                item.OrganizationId, item.ActorOrganizationId, new(item.ExecutionId, item.Actor, item.ResourceId,
+                    new(item.Route, new(item.StatusCode, item.BodyBytes, item.ResponseError ? "CapturedResponseError" : null), null)),
+                item.Order, item.Timestamp))]), capture.Comparison);
+
+    private FixtureReadCorrelation CorrelateCapture(ExecutableSequenceGeneration generation, FixtureReadCapture capture,
+        PreparedCaptureComparison? prepared)
+    {
+        var expected = generation.Workflow?.Plan?.Cases.SingleOrDefault(item => item.Id == capture.CaseId);
+        if (expected is null)
+            return new(null, new("CV_CASE", null, "The capture does not identify a planned verification case."));
+
+        var model = generation.Model;
+        var resource = generation.Sequence?.Resources.SingleOrDefault(item => item.Id == capture.LogicalResource);
+        if (model is null || resource is null ||
+            capture.Source is not (AuthorizationEvidenceSource.ControlledIntegrationTest or AuthorizationEvidenceSource.Synthetic))
+            return Reject("CV_PROFILE", "The capture is outside the supported fixture profile.");
+        if (capture.Observations.IsDefault || capture.Observations.Length != 2 ||
+            capture.Observations.Any(item => item?.Observation?.Response?.Observation is null))
+            return Reject("CV_PAIR", "Exactly one baseline and one distinct test observation are required.");
+
+        var baseline = capture.Observations[0];
+        var actual = capture.Observations[1];
+        var sameOrder = baseline.Order.HasValue && baseline.Order == actual.Order;
+        var conflictingOrder = (baseline.Order < actual.Order && baseline.Timestamp > actual.Timestamp) ||
+            (baseline.Order > actual.Order && baseline.Timestamp < actual.Timestamp);
+        var distinctOrder = baseline.Order.HasValue && actual.Order.HasValue && baseline.Order != actual.Order;
+        var distinctTime = baseline.Timestamp.HasValue && actual.Timestamp.HasValue && baseline.Timestamp != actual.Timestamp;
+        if ((baseline.Observation == actual.Observation && !distinctOrder && !distinctTime) ||
+            baseline.Order <= 0 || actual.Order <= 0 ||
+            sameOrder || conflictingOrder)
+            return Reject("CV_PAIR", "Duplicate or incorrectly ordered observations cannot form a comparison.");
+
+        var owner = model.Identities.Single(item => item.Name == resource.Owner);
+        if (capture.Observations.Any(item => item.Method != "GET" || item.OperationKey != expected.OperationKey ||
+            item.Owner != resource.Owner || item.OrganizationId != owner.Identity.OrganizationId ||
+            !model.Identities.Any(identity => identity.Name == item.Observation.Actor &&
+                identity.Identity.OrganizationId == item.ActorOrganizationId)))
+            return Reject("CV_CAPTURE_SCOPE", "Method, operation, actor organization or ownership metadata is inconsistent.");
+
+        var verification = FromFixture(generation, expected, capture.LogicalResource, capture.Source,
+            baseline.Observation, actual.Observation, prepared);
+        if (verification.OccurrenceId is not null)
+            verification = verification with
+            {
+                OperationProvenance = "OpenApi",
+                Capture = new(actual.Method, actual.Observation.Response.Path, actual.Order, actual.Timestamp,
+                    baseline.Order, baseline.Timestamp)
+            };
+        return new(verification, verification.Diagnostic);
+
+        FixtureReadCorrelation Reject(string code, string message)
+        {
+            var result = Logical(expected, AuthorizationVerificationOutcome.Limited, code, message) with
+            {
+                EvidenceStatus = TraceEvidenceStatus.Incomplete
+            };
+            return new(result, result.Diagnostic);
+        }
+    }
 
     public ImmutableArray<AuthorizationVerification> FromExecution(ExecutableSequenceGeneration generation, MultiIdentityReadResult? execution)
     {
@@ -104,7 +196,12 @@ public sealed class VerifyControlledAuthorization(IAuthorizationOracle oracle, I
     }
 
     public AuthorizationVerification FromFixture(ExecutableSequenceGeneration generation, LogicalReadVerificationCase expected,
-        string logicalResource, AuthorizationEvidenceSource source, FixtureReadObservation baseline, FixtureReadObservation actual)
+        string logicalResource, AuthorizationEvidenceSource source, FixtureReadObservation baseline, FixtureReadObservation actual) =>
+        FromFixture(generation, expected, logicalResource, source, baseline, actual, null);
+
+    private AuthorizationVerification FromFixture(ExecutableSequenceGeneration generation, LogicalReadVerificationCase expected,
+        string logicalResource, AuthorizationEvidenceSource source, FixtureReadObservation baseline, FixtureReadObservation actual,
+        PreparedCaptureComparison? prepared)
     {
         var model = generation.Model;
         var resource = generation.Sequence?.Resources.SingleOrDefault(item => item.Id == logicalResource);
@@ -128,16 +225,18 @@ public sealed class VerifyControlledAuthorization(IAuthorizationOracle oracle, I
             AnalyzeOpenApiCoverage.Classify(actor.Identity, target) != expected.Context)
             return InvalidScope();
 
-        var compared = evidence.Verify(actual.ResourceId, baseline.Response, actual.Response, model);
+        var compared = prepared is null ? evidence.Verify(actual.ResourceId, baseline.Response, actual.Response, model) : null;
         var response = actual.Response.Observation;
-        var details = compared.Details;
-        var semantic = details is { Actual.ResourceIdentityVerified: true, ComparisonCompleteness: ReadEvidenceCompleteness.Complete };
+        var details = compared?.Details;
+        var comparison = prepared ?? new PreparedCaptureComparison(compared!.BaselineVerified, compared.ProtectedDataMatched,
+            details is { Actual.ResourceIdentityVerified: true, ComparisonCompleteness: ReadEvidenceCompleteness.Complete },
+            actual.Response.Body == "");
         var emptyRejection = !allowed && response.StatusCode == 403 &&
-            response.BodyBytes == 0 && actual.Response.Body == "";
-        var comparable = compared.BaselineVerified && response.Error is null &&
-            (emptyRejection || (semantic && response.StatusCode is >= 200 and < 300));
-        var verdict = FindingAnalyzer.AnalyzeRead(allowed, response.StatusCode, compared.BaselineVerified,
-            compared.ProtectedDataMatched, null, !comparable).Verdict;
+            response.BodyBytes == 0 && comparison.EmptyResponseObserved;
+        var comparable = comparison.BaselineVerified && response.Error is null &&
+            (emptyRejection || (comparison.SemanticComparisonComplete && response.StatusCode is >= 200 and < 300));
+        var verdict = FindingAnalyzer.AnalyzeRead(allowed, response.StatusCode, comparison.BaselineVerified,
+            comparison.ProtectedDataMatched, null, !comparable).Verdict;
         return new(expected.Id, expected.OperationKey, expected.ResourceType, expected.Rule, expected.Context, allowed, source,
             Outcome(allowed, verdict), actual.ExecutionId, $"{actual.ExecutionId:N}/{expected.Id}/{actor.Identity.Id:N}/{runtimeId:N}",
             logicalResource, actual.ResourceId, Describe(actor), Describe(owner), profile with { Case = expected }, verdict,
@@ -147,7 +246,8 @@ public sealed class VerifyControlledAuthorization(IAuthorizationOracle oracle, I
                 401 => "The observation does not establish that the requesting identity was authenticated.",
                 404 => "The observation does not establish that authorization caused the resource to be unavailable.",
                 _ => "The fixture responses lack a sufficient scoped baseline or measured comparison."
-            }));
+            }))
+        { PreparedCapture = comparison };
 
         AuthorizationVerification InvalidScope() =>
             Logical(expected, AuthorizationVerificationOutcome.Limited, "CV_SCOPE", "Fixture actor, resource, operation or execution references are inconsistent.")

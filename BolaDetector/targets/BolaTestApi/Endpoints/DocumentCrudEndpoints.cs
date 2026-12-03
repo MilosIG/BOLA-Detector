@@ -42,7 +42,8 @@ internal static partial class DocumentCrudEndpoints
         {
             var document = store.FindCreated(id);
             if (document is null) return Results.NotFound();
-            return document.Owner == Owner(request) ? Results.Ok(document) : Results.StatusCode(403);
+            return document.CanBeReadBy(Owner(request), TestDocumentStore.Organization)
+                ? Results.Ok(document) : Results.StatusCode(403);
         });
         routes.MapPut("/{id}", (string id, DocumentInput? input, HttpRequest request, TestDocumentStore store) =>
         {
