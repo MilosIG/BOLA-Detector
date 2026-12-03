@@ -129,14 +129,14 @@ public sealed class GenerateExecutableSequence(ValidateOpenApiWorkflow workflow,
             }
 
             var sequence = new MultiIdentityReadSequence(orderedResources, relationships, steps.ToImmutable());
-            if (!RunMultiIdentityReadSequence.TryPlan(sequence, report, validated.Discovery, model, supportsMutations: true, out var prepared))
+            if (!RunMultiIdentityReadSequence.TryPlan(sequence, report, validated.Discovery, model, supportsMutations: true, out var prepared, out var dependencyError))
             {
-                Add("EG_SEQUENCE", "$", "The generated steps did not satisfy the existing runtime validator.", error: true);
+                Add("EG_SEQUENCE", "$", dependencyError ?? "The generated steps did not satisfy the existing runtime validator.", error: true);
                 return Finish(ExecutableGenerationOutcome.Invalid);
             }
 
             return Finish(incomplete ? ExecutableGenerationOutcome.Incomplete : ExecutableGenerationOutcome.Generated,
-                sequence, prepared.Lifecycle, provenance.ToImmutable(), validated.Discovery, model);
+                sequence, prepared.Lifecycle, provenance.ToImmutable(), validated.Discovery, model, prepared.DependencyGraph);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -153,10 +153,10 @@ public sealed class GenerateExecutableSequence(ValidateOpenApiWorkflow workflow,
 
         ExecutableSequenceGeneration Finish(ExecutableGenerationOutcome outcome, MultiIdentityReadSequence? sequence = null,
             RelatedResourceSequence? lifecycle = null, ImmutableArray<GeneratedStepPlan> steps = default, OpenApiDiscoveryResult? discovery = null,
-            ValidatedDetectionConfiguration? model = null) =>
+            ValidatedDetectionConfiguration? model = null, SequenceDependencyGraph? dependencyGraph = null) =>
             new(outcome, report, sequence, lifecycle, steps.IsDefault ? [] : steps,
                 report?.Plan is { } plan ? [.. plan.Cases.Where(item => sequence is null || !selectedCases.Contains(item.Id))] : [],
-                [.. diagnostics], discovery, model);
+                [.. diagnostics], discovery, model, dependencyGraph);
     }
 
     private static ReadSequenceActor Describe(ConfiguredIdentity owner) =>

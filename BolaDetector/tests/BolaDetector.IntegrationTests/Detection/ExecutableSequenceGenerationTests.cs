@@ -110,6 +110,21 @@ public partial class MultiIdentityReadSequenceTests
             RelatedResourceOperation.Create, RelatedResourceOperation.Create, RelatedResourceOperation.Create,
             RelatedResourceOperation.Observe, RelatedResourceOperation.Observe, RelatedResourceOperation.Observe
         }));
+        var graph = first.DependencyGraph!;
+        Assert.That(second.DependencyGraph!.Dependencies, Is.EqualTo(graph.Dependencies));
+        Assert.That(second.DependencyGraph.TopologicalOrder, Is.EqualTo(graph.TopologicalOrder));
+        var parent = new SequenceNode(SequenceNodeKind.Create, "alice-document");
+        var child = new SequenceNode(SequenceNodeKind.Create, "alice-attachment");
+        var childCleanup = child with { Kind = SequenceNodeKind.Cleanup };
+        var parentCleanup = parent with { Kind = SequenceNodeKind.Cleanup };
+        Assert.That(graph.DirectPredecessors(child), Does.Contain(parent));
+        Assert.That(graph.DirectPredecessors(parentCleanup), Does.Contain(childCleanup));
+        var read = new SequenceNode(SequenceNodeKind.Step, sequence.Steps[0].Id);
+        Assert.That(graph.TransitiveDependencies(read), Does.Contain(parent with { Kind = SequenceNodeKind.Available }));
+        var write = new SequenceNode(SequenceNodeKind.Step, sequence.Steps[2].Id);
+        var delete = new SequenceNode(SequenceNodeKind.Step, sequence.Steps[3].Id);
+        Assert.That(graph.Dependencies.Any(edge => edge.Predecessor == write && edge.Dependent == delete &&
+            edge.Kind == SequenceDependencyKind.WriteBeforeDelete), Is.True);
         Assert.That(first.RequiresVerifiedCleanup, Is.True);
         Assert.That(first.LogicalOnlyCases.Select(item => item.Context), Is.EquivalentTo(new[]
             { AuthorizationContext.SameOrganizationNonOwner, AuthorizationContext.CrossOrganization }));
@@ -225,6 +240,21 @@ public partial class MultiIdentityReadSequenceTests
                 Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
             }
         }
+
+        var sequence = generated.Sequence!;
+        var cycle = sequence with
+        {
+            Steps = sequence.Steps
+                .SetItem(0, sequence.Steps[0] with { DependsOn = [sequence.Steps[1].Id] })
+                .SetItem(1, sequence.Steps[1] with { DependsOn = [sequence.Steps[0].Id] })
+        };
+        var invalid = await runner.ExecuteAsync(Fixture("openapi-lifecycle-read.yaml"),
+            Fixture("multi-identity-read-mapping.json"), cycle);
+        Assert.That(invalid.Outcome, Is.EqualTo(OpenApiLifecycleReadOutcome.Invalid));
+        Assert.That(invalid.Lifecycle, Is.Null);
+        Assert.That(invalid.Steps, Is.Empty);
+        Assert.That(invalid.Diagnostics.Any(item => item.Code == "MS_DEFINITION" &&
+            item.Message == "Circular sequence dependency."), Is.True);
     }
 
     private static Task<LifecycleGenerationConfiguration> LoadGenerationAsync() =>

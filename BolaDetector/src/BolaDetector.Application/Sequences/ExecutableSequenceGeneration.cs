@@ -22,12 +22,13 @@ public sealed class ExecutableSequenceGeneration
     internal ExecutableSequenceGeneration(ExecutableGenerationOutcome outcome, OpenApiWorkflowResult? workflow,
         MultiIdentityReadSequence? sequence, RelatedResourceSequence? lifecycle, ImmutableArray<GeneratedStepPlan> steps,
         ImmutableArray<LogicalReadVerificationCase> logicalOnlyCases, ImmutableArray<OpenApiInspectionDiagnostic> diagnostics,
-        OpenApiDiscoveryResult? discovery = null, ValidatedDetectionConfiguration? model = null)
+        OpenApiDiscoveryResult? discovery = null, ValidatedDetectionConfiguration? model = null, SequenceDependencyGraph? dependencyGraph = null)
     {
         Outcome = outcome;
         Workflow = workflow;
         Sequence = sequence;
         Lifecycle = lifecycle;
+        DependencyGraph = dependencyGraph;
         Steps = steps;
         LogicalOnlyCases = logicalOnlyCases;
         Diagnostics = diagnostics;
@@ -39,6 +40,7 @@ public sealed class ExecutableSequenceGeneration
     public OpenApiWorkflowResult? Workflow { get; }
     public MultiIdentityReadSequence? Sequence { get; }
     public RelatedResourceSequence? Lifecycle { get; }
+    public SequenceDependencyGraph? DependencyGraph { get; }
     public bool SequenceValidated => Sequence is not null;
     public bool RequiresVerifiedCleanup => SequenceValidated;
     public ImmutableArray<GeneratedStepPlan> Steps { get; }

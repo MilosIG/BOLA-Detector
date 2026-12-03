@@ -56,10 +56,11 @@ public sealed class RunMultiIdentityReadSequence(ValidateOpenApiWorkflow workflo
             diagnostics.AddRange(report.Diagnostics);
             var runtime = lifecycle as IOwnerRuntimeResourceSequenceExecutor;
             var supportsMutations = runtime is not null && unified is not null;
+            string? dependencyError = null;
             if (validated.Model is not { } model || !report.Succeeded ||
-                !TryPlan(sequence, report, validated.Discovery, model, supportsMutations, out var plan))
+                !TryPlan(sequence, report, validated.Discovery, model, supportsMutations, out var plan, out dependencyError))
             {
-                Error("MS_DEFINITION", "The sequence requires unique identities, ordered dependencies, and supported local owner operations.");
+                Error("MS_DEFINITION", dependencyError ?? "The sequence requires unique identities, ordered dependencies, and supported local owner operations.");
                 return Finish(OpenApiLifecycleReadOutcome.Invalid);
             }
 
@@ -253,25 +254,34 @@ public sealed class RunMultiIdentityReadSequence(ValidateOpenApiWorkflow workflo
     }
 
     internal static bool TryPlan(MultiIdentityReadSequence sequence, OpenApiWorkflowResult report, OpenApiDiscoveryResult? discovery,
-        ValidatedDetectionConfiguration model, bool supportsMutations, out SequencePlan plan)
+        ValidatedDetectionConfiguration model, bool supportsMutations, out SequencePlan plan, out string? dependencyError)
     {
         plan = null!;
+        dependencyError = null;
         if (sequence is null || sequence.Steps.IsDefaultOrEmpty ||
             !TryValidateResources(sequence.Resources, sequence.Relationships, model, out var resources))
             return false;
 
         var (identities, owners, definitions) = resources;
 
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        SequenceDependencyGraph graph;
+        try
+        {
+            graph = SequenceDependencyGraph.FromSequence(sequence);
+        }
+        catch (ArgumentException exception)
+        {
+            dependencyError = exception.Message;
+            return false;
+        }
+
         var mutations = new Dictionary<string, IdentityReadStep>(StringComparer.Ordinal);
         var operations = new Dictionary<string, LifecycleReadOperation>(StringComparer.Ordinal);
         foreach (var step in sequence.Steps)
         {
             if (step is null || string.IsNullOrWhiteSpace(step.Id) || string.IsNullOrWhiteSpace(step.Actor) ||
                 string.IsNullOrWhiteSpace(step.Resource) || string.IsNullOrWhiteSpace(step.OperationKey) ||
-                !Enum.IsDefined(step.Mode) || step.DependsOn.IsDefault ||
-                step.DependsOn.Any(id => !seen.Contains(id)) || step.DependsOn.Distinct(StringComparer.Ordinal).Count() != step.DependsOn.Length ||
-                !seen.Add(step.Id) || !identities.TryGetValue(step.Actor, out var actor) ||
+                !Enum.IsDefined(step.Mode) || !identities.TryGetValue(step.Actor, out var actor) ||
                 !definitions.TryGetValue(step.Resource, out var resource) ||
                 (step.Mode != IdentityReadMode.PolicyOnly && actor != owners[step.Resource]))
                 return false;
@@ -302,7 +312,7 @@ public sealed class RunMultiIdentityReadSequence(ValidateOpenApiWorkflow workflo
         plan = new(new([.. sequence.Resources.Select(item => new RelatedResource(item.Id, item.Type))], sequence.Relationships,
                 [.. sequence.Resources.Select(item => new RelatedResourceStep(item.Id, RelatedResourceOperation.Create, item.Value)),
                     .. sequence.Resources.Select(item => new RelatedResourceStep(item.Id, RelatedResourceOperation.Observe))]),
-            identities, owners, operations);
+            identities, owners, operations, graph);
         return true;
     }
 
@@ -352,5 +362,5 @@ public sealed class RunMultiIdentityReadSequence(ValidateOpenApiWorkflow workflo
         ImmutableDictionary<string, ConfiguredIdentity> Owners, ImmutableDictionary<string, OwnedReadResource> Definitions);
 
     internal sealed record SequencePlan(RelatedResourceSequence Lifecycle, ImmutableDictionary<string, ConfiguredIdentity> Identities,
-        ImmutableDictionary<string, ConfiguredIdentity> Owners, Dictionary<string, LifecycleReadOperation> Operations);
+        ImmutableDictionary<string, ConfiguredIdentity> Owners, Dictionary<string, LifecycleReadOperation> Operations, SequenceDependencyGraph DependencyGraph);
 }

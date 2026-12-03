@@ -32,10 +32,7 @@ public sealed class CompareFindingCaptures(VerifyControlledAuthorization verifie
             before.Rule != after.Rule || before.Operation != after.Operation || before.Source != after.Source)
             return Result(FindingCaptureComparisonOutcome.InvalidReference, "FC_CONTEXT", "The compared observations require separate executions and resources in the same denied context.");
 
-        var matches = before.Verdict == after.Verdict &&
-            before.Evidence!.Baseline == after.Evidence!.Baseline && before.Evidence.Actual == after.Evidence.Actual &&
-            before.Evidence.ComparisonCompleteness == after.Evidence.ComparisonCompleteness &&
-            before.Evidence.Fields.SequenceEqual(after.Evidence.Fields);
+        var matches = SemanticallyMatches(before, after);
         return matches ? new(finding.Id, FindingCaptureComparisonOutcome.ConsistentEvidence, before, after, [])
             : Result(FindingCaptureComparisonOutcome.DifferentEvidence, "FC_DIFFERENCE", "The supplied semantic evidence or verdict differs.");
 
@@ -48,7 +45,12 @@ public sealed class CompareFindingCaptures(VerifyControlledAuthorization verifie
             ? verification with { Observation = response with { Error = "CapturedResponseError" } }
             : verification;
 
-    private static bool Complete(AuthorizationVerification? observation) => observation is
+    internal static bool SemanticallyMatches(AuthorizationVerification before, AuthorizationVerification after) =>
+        before.Evidence is { } original && after.Evidence is { } candidate &&
+        before.Verdict == after.Verdict && original.Baseline == candidate.Baseline && original.Actual == candidate.Actual &&
+        original.ComparisonCompleteness == candidate.ComparisonCompleteness && original.Fields.SequenceEqual(candidate.Fields);
+
+    internal static bool Complete(AuthorizationVerification? observation) => observation is
     {
         ExecutionId: not null, OccurrenceId: not null, ResourceId: not null, EvidenceStatus: TraceEvidenceStatus.Complete,
         Evidence: not null, Verdict: not null
