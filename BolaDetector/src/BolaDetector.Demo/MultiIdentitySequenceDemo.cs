@@ -10,7 +10,7 @@ namespace BolaDetector.Demo;
 internal static class MultiIdentitySequenceDemo
 {
     internal static async Task<int> RunAsync(string[] args, CancellationToken cancellationToken, bool runtimeEvidence = false,
-        bool reproduce = false, bool generate = false)
+        bool reproduce = false, bool generate = false, bool verification = false)
     {
         if (args.Length != 3)
             throw new ArgumentException("Provide the local CRUD OpenAPI specification, mapping and sequence paths.");
@@ -26,6 +26,8 @@ internal static class MultiIdentitySequenceDemo
             services.AddTransient<GenerateExecutableSequence>();
             services.AddSingleton<TraceFindingEvidence>();
         }
+        if (verification)
+            services.AddTransient<VerifyControlledAuthorization>();
         if (reproduce)
         {
             services.AddSingleton<TraceFindingEvidence>();
@@ -38,7 +40,7 @@ internal static class MultiIdentitySequenceDemo
             Converters = { new JsonStringEnumConverter() }
         };
         if (generate)
-            return await GenerateAsync(args, provider, options, cancellationToken);
+            return await GenerateAsync(args, provider, options, verification, cancellationToken);
 
         var sequence = await new JsonMultiIdentityReadSequenceLoader().LoadAsync(args[2], cancellationToken);
         var result = await provider.GetRequiredService<RunMultiIdentityReadSequence>().ExecuteAsync(args[0], args[1], sequence, cancellationToken);
@@ -55,7 +57,7 @@ internal static class MultiIdentitySequenceDemo
         };
     }
 
-    private static async Task<int> GenerateAsync(string[] args, IServiceProvider services, JsonSerializerOptions options,
+    private static async Task<int> GenerateAsync(string[] args, IServiceProvider services, JsonSerializerOptions options, bool verification,
         CancellationToken cancellationToken)
     {
         LifecycleGenerationConfiguration configuration;
@@ -82,7 +84,22 @@ internal static class MultiIdentitySequenceDemo
             ? await services.GetRequiredService<RunMultiIdentityReadSequence>().ExecuteGeneratedAsync(generated, cancellationToken)
             : null;
         var trace = execution is null ? null : services.GetRequiredService<TraceFindingEvidence>().FromRuntime("generated-owner-sequence", execution);
-        Console.WriteLine(JsonSerializer.Serialize(new { Generation = generated, Execution = execution, Trace = trace }, options));
+        if (verification)
+        {
+            var cases = services.GetRequiredService<VerifyControlledAuthorization>().FromExecution(generated, execution);
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                Generation = generated,
+                Execution = execution,
+                Trace = trace,
+                Verification = cases,
+                VerdictCounts = cases.Where(item => item.Verdict.HasValue).GroupBy(item => item.Verdict)
+                    .Select(group => new { Verdict = group.Key, Count = group.Count() }),
+                Limitations = new[] { "Live observations cover local owner Reads. Other contexts remain logical in this demonstration." }
+            }, options));
+        }
+        else
+            Console.WriteLine(JsonSerializer.Serialize(new { Generation = generated, Execution = execution, Trace = trace }, options));
         if (generated.Outcome == ExecutableGenerationOutcome.Cancelled || execution?.Outcome == OpenApiLifecycleReadOutcome.Cancelled)
             return 130;
         if (generated.Outcome == ExecutableGenerationOutcome.Invalid || execution?.Outcome == OpenApiLifecycleReadOutcome.Invalid)

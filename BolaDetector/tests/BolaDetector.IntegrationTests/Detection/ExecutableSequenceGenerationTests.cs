@@ -10,6 +10,52 @@ namespace BolaDetector.IntegrationTests;
 
 public partial class MultiIdentityReadSequenceTests
 {
+    internal static async Task<ExecutableSequenceGeneration> GenerateFixtureForVerification()
+    {
+        using var provider = new ServiceCollection().AddOpenApiWorkflowValidation().BuildServiceProvider();
+        return await Generate(new(provider.GetRequiredService<ValidateOpenApiWorkflow>(), new AuthorizationOracle()), await LoadGenerationAsync());
+    }
+
+    [TestCase("match", AuthorizationVerificationOutcome.ConfirmedViolation)]
+    [TestCase("wrong-identity", AuthorizationVerificationOutcome.Limited)]
+    [TestCase("wrong-execution", AuthorizationVerificationOutcome.Limited)]
+    [TestCase("malformed", AuthorizationVerificationOutcome.Limited)]
+    public async Task ControlledVerification_ClassifiesScopedSyntheticEvidence(string mode, AuthorizationVerificationOutcome outcome)
+    {
+        var generated = await GenerateFixtureForVerification();
+        var policy = generated.LogicalOnlyCases.Single(item => item.Context == AuthorizationContext.CrossOrganization);
+        var execution = Guid.NewGuid();
+        var id = Guid.NewGuid().ToString("N");
+        var path = "/documents/" + id;
+        var body = JsonSerializer.Serialize(new { id, title = "synthetic title" });
+        var actualBody = mode switch
+        {
+            "wrong-identity" => body.Replace(id, Guid.NewGuid().ToString("N"), StringComparison.Ordinal),
+            "malformed" => "{",
+            _ => body
+        };
+        var baseline = new FixtureReadObservation(execution, "alice", id, new(path, new(200, body.Length, null), body));
+        var actual = new FixtureReadObservation(mode == "wrong-execution" ? Guid.NewGuid() : execution, "carol", id,
+            new(path, new(200, actualBody.Length, null), actualBody));
+        var verifier = new VerifyControlledAuthorization(new AuthorizationOracle(), new JsonReadEvidenceVerifier(), new());
+        var result = verifier.FromFixture(generated, policy, "alice-document", AuthorizationEvidenceSource.Synthetic, baseline, actual);
+
+        Assert.That(result.Outcome, Is.EqualTo(outcome));
+        Assert.That(result.ExpectedAllowed, Is.False);
+        Assert.That(JsonSerializer.Serialize(result), Is.EqualTo(JsonSerializer.Serialize(
+            verifier.FromFixture(generated, policy, "alice-document", AuthorizationEvidenceSource.Synthetic, baseline, actual))));
+        Assert.That(verifier.FromFixture(generated, policy, "unknown", AuthorizationEvidenceSource.Synthetic, baseline, actual).Outcome,
+            Is.EqualTo(AuthorizationVerificationOutcome.Unsupported));
+        if (mode == "match")
+        {
+            Assert.That(result.Source, Is.EqualTo(AuthorizationEvidenceSource.Synthetic));
+            Assert.That(result.OccurrenceId, Is.Not.Null);
+            Assert.That(result.Verdict, Is.EqualTo(BolaDetector.Domain.FindingVerdict.ConfirmedViolation));
+        }
+        if (mode == "wrong-execution")
+            Assert.That(result.Diagnostic!.Code, Is.EqualTo("CV_SCOPE"));
+    }
+
     [Test]
     public async Task Generate_UsesExplicitResourcesAndProducesDeterministicOwnerSteps()
     {

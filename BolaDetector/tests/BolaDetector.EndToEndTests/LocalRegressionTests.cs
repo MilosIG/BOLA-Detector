@@ -524,8 +524,9 @@ public class LocalRegressionTests
         Assert.That(ids, Has.Count.EqualTo(6));
     }
 
-    [Test]
-    public async Task Demo_WhenGenerationIsSelected_ExecutesOwnerStepsFromLifecycleInputs()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Demo_WhenGenerationIsSelected_ExecutesOwnerStepsFromLifecycleInputs(bool verification)
     {
         await using var api = await LocalApiProcess.StartAsync(workspace.FullName, 5081);
         var directory = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
@@ -536,7 +537,7 @@ public class LocalRegressionTests
         using var input = JsonDocument.Parse(await File.ReadAllTextAsync(lifecyclePath));
         Assert.That(input.RootElement.TryGetProperty("steps", out _), Is.False);
         await using var demo = await TestProcess.StartAsync("src", "BolaDetector.Demo", workspace.FullName,
-            ["--generate-executable-sequence-demo",
+            [verification ? "--controlled-authorization-verification-demo" : "--generate-executable-sequence-demo",
                 Path.Combine(configs, "openapi-lifecycle-read.yaml"),
                 Path.Combine(configs, "multi-identity-read-mapping.json"),
                 lifecyclePath],
@@ -548,6 +549,14 @@ public class LocalRegressionTests
         var execution = parsed.RootElement.GetProperty("Execution");
         Assert.That(generation.GetProperty("Outcome").GetString(), Is.EqualTo("Generated"));
         Assert.That(execution.GetProperty("Outcome").GetString(), Is.EqualTo("Verified"));
+        if (verification)
+        {
+            var cases = parsed.RootElement.GetProperty("Verification").EnumerateArray().ToArray();
+            Assert.That(cases.Select(item => item.GetProperty("Outcome").GetString()), Is.EqualTo(new[]
+                { "Authorized", "Authorized", "Unexecuted", "Unexecuted" }));
+            Assert.That(cases.Take(2).Select(item => item.GetProperty("Source").GetString()), Is.All.EqualTo("OwnerRuntime"));
+            Assert.That(cases.Skip(2).Select(item => item.GetProperty("Verdict").ValueKind), Is.All.EqualTo(JsonValueKind.Null));
+        }
         Assert.That(parsed.RootElement.GetProperty("Trace").GetProperty("Complete").GetBoolean(), Is.True);
         Assert.That(generation.GetProperty("LogicalOnlyCases").EnumerateArray()
             .Select(item => item.GetProperty("ExpectedAllowed").GetBoolean()), Is.All.False);

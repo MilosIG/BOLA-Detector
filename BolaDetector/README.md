@@ -404,6 +404,16 @@ dotnet run --project src/BolaDetector.Demo -c Release --no-build -- --generate-e
 
 Ulaz navodi resurse, vlasnike, veze i opcione namjere izmjene ili brisanja priloga. Generator izvodi izvršive Read korake iz podržanog OpenAPI mapiranja i mutacije iz eksplicitnih namjera. Nevlasnički slučajevi ostaju logički. [Izvještaj faze 8.7.1](docs/implementation-v8-7-1-executable-scenario-generation.md)
 
+### Kontrolisana provjera autorizacije
+
+Uz lokalni API na portu 5081 i postojeće sintetičke kredencijale za Alice i Boba, pokreni:
+
+```powershell
+dotnet run --project src/BolaDetector.Demo -c Release --no-build -- --controlled-authorization-verification-demo configs/openapi-lifecycle-read.yaml configs/multi-identity-read-mapping.json configs/executable-sequence-lifecycle.json
+```
+
+Izvještaj odvaja opažene vlasničke Read rezultate od logičkih nevlasničkih slučajeva. Postojeći integracioni test zasebno provjerava opaženo odbijanje u istoj organizaciji. [Izvještaj faze 8.7.2](docs/implementation-v8-7-2-controlled-authorization-verification.md)
+
 ## Ostali dijelovi šablona
 
 Glavni `BolaDetector.Api` ima MySQL/EF Core/Identity osnovu i nije potreban za demo. Za bazu i migracije:

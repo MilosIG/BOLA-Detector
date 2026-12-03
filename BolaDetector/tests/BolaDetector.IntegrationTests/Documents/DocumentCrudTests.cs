@@ -262,7 +262,26 @@ public class DocumentCrudTests
         Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
         Assert.That(delete.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
         Assert.That(legacy.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
-        Assert.That(await alice.GetFromJsonAsync<TestDocument>(location), Is.EqualTo(document));
+        using var baselineResponse = await alice.GetAsync(location);
+        baselineResponse.EnsureSuccessStatusCode();
+        Assert.That(await baselineResponse.Content.ReadFromJsonAsync<TestDocument>(), Is.EqualTo(document));
+        var generated = await MultiIdentityReadSequenceTests.GenerateFixtureForVerification();
+        var policy = generated.LogicalOnlyCases.Single(item => item.Context == AuthorizationContext.SameOrganizationNonOwner);
+        var execution = Guid.NewGuid();
+        var verifier = new VerifyControlledAuthorization(new AuthorizationOracle(), new JsonReadEvidenceVerifier(), new());
+        var verification = verifier.FromFixture(generated, policy, "alice-document", AuthorizationEvidenceSource.ControlledIntegrationTest,
+            await Capture("alice", baselineResponse), await Capture("bob", read));
+        Assert.That(verification.ExpectedAllowed, Is.False);
+        Assert.That(verification.Outcome, Is.EqualTo(AuthorizationVerificationOutcome.Enforced));
+        Assert.That(verification.Source, Is.EqualTo(AuthorizationEvidenceSource.ControlledIntegrationTest));
+        Assert.That(verification.ResourceId, Is.EqualTo(document.Id));
+
+        async Task<FixtureReadObservation> Capture(string actor, HttpResponseMessage response)
+        {
+            var body = await response.Content.ReadAsStringAsync();
+            return new(execution, actor, document.Id, new(response.RequestMessage!.RequestUri!.AbsolutePath,
+                new((int)response.StatusCode, System.Text.Encoding.UTF8.GetByteCount(body), null), body));
+        }
     }
 
     [TestCase(null)]
