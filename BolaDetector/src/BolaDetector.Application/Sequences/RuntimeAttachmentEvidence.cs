@@ -4,8 +4,11 @@ namespace BolaDetector.Application;
 
 internal static class RuntimeAttachmentEvidence
 {
-    private const string WriteKey = "controlled:attachment-write";
-    private const string DeleteKey = "controlled:attachment-delete";
+    internal const string WriteKey = "controlled:attachment-write";
+    internal const string DeleteKey = "controlled:attachment-delete";
+
+    internal static AccessRule RuleFor(AssessmentOperation operation) =>
+        new("attachment", operation == AssessmentOperation.Write ? "write" : "delete", true, true);
 
     public static bool Supports(IdentityReadStep step, RelatedResourceType type) =>
         type == RelatedResourceType.Attachment && step.Mode == IdentityReadMode.OwnerMutation &&
@@ -22,7 +25,7 @@ internal static class RuntimeAttachmentEvidence
     {
         var write = pending.Step.Operation == AssessmentOperation.Write;
         var operation = write ? RelatedResourceOperation.Update : RelatedResourceOperation.Delete;
-        var rule = new AccessRule("attachment", write ? "write" : "delete", true, true);
+        var rule = RuleFor(pending.Step.Operation);
         var resource = new TestResource(provenance.Identity.Id.ToString("N"), owner.Identity.Id, owner.Identity.OrganizationId, rule.ResourceType);
         var allowed = oracle.IsAllowed(actor.Identity, resource, rule);
         var step = pending with { ExpectedAllowed = allowed };

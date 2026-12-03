@@ -392,6 +392,18 @@ Demonstracija poredi Read, Write i Delete dokaze iz prvog izvršavanja i svježe
 
 Ista komanda `--finding-reproduction-demo` prikazuje ishod integracije, OpenAPI faze oba izvršavanja, potpunost sljedivosti i nezavisnost vezivanja resursa. Izvještaj faze 8.6.7 opisuje provjerene invarijante, pokrivenost zahtjeva teze i preduslove za minimizaciju. [Izvještaj faze 8.6.7](docs/implementation-v8-6-7-core-integration-validation.md)
 
+### Generisanje izvršive OpenAPI sekvence
+
+Pokreni lokalni API na portu 5081. Iz direktorija rješenja pokreni:
+
+```powershell
+$env:ALICE_TEST_USER = 'alice'
+$env:BOB_TEST_USER = 'bob'
+dotnet run --project src/BolaDetector.Demo -c Release --no-build -- --generate-executable-sequence-demo configs/openapi-lifecycle-read.yaml configs/multi-identity-read-mapping.json configs/executable-sequence-lifecycle.json
+```
+
+Ulaz navodi resurse, vlasnike, veze i opcione namjere izmjene ili brisanja priloga. Generator izvodi izvršive Read korake iz podržanog OpenAPI mapiranja i mutacije iz eksplicitnih namjera. Nevlasnički slučajevi ostaju logički. [Izvještaj faze 8.7.1](docs/implementation-v8-7-1-executable-scenario-generation.md)
+
 ## Ostali dijelovi šablona
 
 Glavni `BolaDetector.Api` ima MySQL/EF Core/Identity osnovu i nije potreban za demo. Za bazu i migracije:

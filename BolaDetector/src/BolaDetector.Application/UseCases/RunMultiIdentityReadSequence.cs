@@ -15,7 +15,27 @@ public sealed class RunMultiIdentityReadSequence(ValidateOpenApiWorkflow workflo
         CancellationToken cancellationToken = default) =>
         ExecuteAsync(specificationPath, mappingPath, sequence, null, cancellationToken);
 
-    internal async Task<MultiIdentityReadResult> ExecuteAsync(string specificationPath, string mappingPath, MultiIdentityReadSequence sequence,
+    internal Task<MultiIdentityReadResult> ExecuteAsync(string specificationPath, string mappingPath, MultiIdentityReadSequence sequence,
+        Func<OpenApiWorkflowResult, OpenApiDiscoveryResult?, ValidatedDetectionConfiguration, bool>? validateContext,
+        CancellationToken cancellationToken) =>
+        ExecuteCoreAsync(sequence, () => workflow.ExecuteWithContextAsync(specificationPath, mappingPath, cancellationToken),
+            validateContext, cancellationToken);
+
+    public Task<MultiIdentityReadResult> ExecuteGeneratedAsync(ExecutableSequenceGeneration generated,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(generated);
+        if (generated.Sequence is not { } sequence || generated.Workflow is not { } report || generated.Model is null)
+            return Task.FromResult(new MultiIdentityReadResult(OpenApiLifecycleReadOutcome.Invalid, generated.Workflow, [], [], [],
+                null, [new("MS_GENERATION", OpenApiDiagnosticSeverity.Error, "$", "A validated generated sequence is required.")]));
+
+        return ExecuteCoreAsync(sequence,
+            () => Task.FromResult<(OpenApiWorkflowResult, OpenApiDiscoveryResult?, ValidatedDetectionConfiguration?)>(
+                (report, generated.Discovery, generated.Model)), null, cancellationToken);
+    }
+
+    private async Task<MultiIdentityReadResult> ExecuteCoreAsync(MultiIdentityReadSequence sequence,
+        Func<Task<(OpenApiWorkflowResult Report, OpenApiDiscoveryResult? Discovery, ValidatedDetectionConfiguration? Model)>> loadContext,
         Func<OpenApiWorkflowResult, OpenApiDiscoveryResult?, ValidatedDetectionConfiguration, bool>? validateContext,
         CancellationToken cancellationToken)
     {
@@ -30,7 +50,8 @@ public sealed class RunMultiIdentityReadSequence(ValidateOpenApiWorkflow workflo
 
         try
         {
-            var validated = await workflow.ExecuteWithContextAsync(specificationPath, mappingPath, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            var validated = await loadContext();
             report = validated.Report;
             diagnostics.AddRange(report.Diagnostics);
             var runtime = lifecycle as IOwnerRuntimeResourceSequenceExecutor;
@@ -231,44 +252,15 @@ public sealed class RunMultiIdentityReadSequence(ValidateOpenApiWorkflow workflo
         };
     }
 
-    private static bool TryPlan(MultiIdentityReadSequence sequence, OpenApiWorkflowResult report, OpenApiDiscoveryResult? discovery,
+    internal static bool TryPlan(MultiIdentityReadSequence sequence, OpenApiWorkflowResult report, OpenApiDiscoveryResult? discovery,
         ValidatedDetectionConfiguration model, bool supportsMutations, out SequencePlan plan)
     {
         plan = null!;
-        if (sequence is null || sequence.Resources.IsDefaultOrEmpty || sequence.Relationships.IsDefault || sequence.Steps.IsDefaultOrEmpty ||
-            !model.ProtectedProperties.SequenceEqual(["title"]) ||
-            model.Identities.Select(item => item.Name).Distinct(StringComparer.Ordinal).Count() != model.Identities.Count)
+        if (sequence is null || sequence.Steps.IsDefaultOrEmpty ||
+            !TryValidateResources(sequence.Resources, sequence.Relationships, model, out var resources))
             return false;
 
-        var identities = model.Identities.ToImmutableDictionary(item => item.Name, StringComparer.Ordinal);
-        var owners = ImmutableDictionary.CreateBuilder<string, ConfiguredIdentity>(StringComparer.Ordinal);
-        var definitions = new Dictionary<string, OwnedReadResource>(StringComparer.Ordinal);
-        foreach (var resource in sequence.Resources)
-        {
-            if (resource is null || string.IsNullOrWhiteSpace(resource.Id) || string.IsNullOrWhiteSpace(resource.Owner) ||
-                !Enum.IsDefined(resource.Type) || !identities.TryGetValue(resource.Owner, out var owner) ||
-                !LocalCrudOwnerProfile.Supports(owner) || !definitions.TryAdd(resource.Id, resource))
-                return false;
-            owners.Add(resource.Id, owner);
-        }
-
-        var resourceOrder = sequence.Resources.Select((resource, index) => (resource.Id, index)).ToDictionary(item => item.Id, item => item.index);
-        var edges = new HashSet<(string Source, string Target)>();
-        var parents = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var edge in sequence.Relationships)
-        {
-            if (edge is null || string.IsNullOrWhiteSpace(edge.Source) || string.IsNullOrWhiteSpace(edge.Target) ||
-                !resourceOrder.TryGetValue(edge.Source, out var source) || !resourceOrder.TryGetValue(edge.Target, out var target) ||
-                source <= target || !Enum.IsDefined(edge.Kind) || !edges.Add((edge.Source, edge.Target)))
-                return false;
-            if (edge.Kind == ResourceRelationshipKind.ParentChild &&
-                (definitions[edge.Source].Type != RelatedResourceType.Attachment ||
-                    definitions[edge.Target].Type != RelatedResourceType.Document ||
-                    owners[edge.Source] != owners[edge.Target] || !parents.Add(edge.Source)))
-                return false;
-        }
-        if (definitions.Values.Any(resource => resource.Type == RelatedResourceType.Attachment && !parents.Contains(resource.Id)))
-            return false;
+        var (identities, owners, definitions) = resources;
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var mutations = new Dictionary<string, IdentityReadStep>(StringComparer.Ordinal);
@@ -310,10 +302,55 @@ public sealed class RunMultiIdentityReadSequence(ValidateOpenApiWorkflow workflo
         plan = new(new([.. sequence.Resources.Select(item => new RelatedResource(item.Id, item.Type))], sequence.Relationships,
                 [.. sequence.Resources.Select(item => new RelatedResourceStep(item.Id, RelatedResourceOperation.Create, item.Value)),
                     .. sequence.Resources.Select(item => new RelatedResourceStep(item.Id, RelatedResourceOperation.Observe))]),
-            identities, owners.ToImmutable(), operations);
+            identities, owners, operations);
         return true;
     }
 
-    private sealed record SequencePlan(RelatedResourceSequence Lifecycle, ImmutableDictionary<string, ConfiguredIdentity> Identities,
+    internal static bool TryValidateResources(ImmutableArray<OwnedReadResource> resources, ImmutableArray<ResourceRelationship> relationships,
+        ValidatedDetectionConfiguration model, out SequenceResources result)
+    {
+        result = null!;
+        if (resources.IsDefaultOrEmpty || relationships.IsDefault || !model.ProtectedProperties.SequenceEqual(["title"]) ||
+            model.Identities.Select(item => item.Name).Distinct(StringComparer.Ordinal).Count() != model.Identities.Count)
+            return false;
+
+        var identities = model.Identities.ToImmutableDictionary(item => item.Name, StringComparer.Ordinal);
+        var owners = ImmutableDictionary.CreateBuilder<string, ConfiguredIdentity>(StringComparer.Ordinal);
+        var definitions = ImmutableDictionary.CreateBuilder<string, OwnedReadResource>(StringComparer.Ordinal);
+        foreach (var resource in resources)
+        {
+            if (resource is null || string.IsNullOrWhiteSpace(resource.Id) || string.IsNullOrWhiteSpace(resource.Owner) ||
+                !Enum.IsDefined(resource.Type) || !identities.TryGetValue(resource.Owner, out var owner) ||
+                !LocalCrudOwnerProfile.Supports(owner) || !definitions.TryAdd(resource.Id, resource))
+                return false;
+            owners.Add(resource.Id, owner);
+        }
+
+        var resourceOrder = resources.Select((resource, index) => (resource.Id, index)).ToDictionary(item => item.Id, item => item.index);
+        var edges = new HashSet<(string Source, string Target)>();
+        var parents = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var edge in relationships)
+        {
+            if (edge is null || string.IsNullOrWhiteSpace(edge.Source) || string.IsNullOrWhiteSpace(edge.Target) ||
+                !resourceOrder.TryGetValue(edge.Source, out var source) || !resourceOrder.TryGetValue(edge.Target, out var target) ||
+                source <= target || !Enum.IsDefined(edge.Kind) || !edges.Add((edge.Source, edge.Target)))
+                return false;
+            if (edge.Kind == ResourceRelationshipKind.ParentChild &&
+                (definitions[edge.Source].Type != RelatedResourceType.Attachment ||
+                    definitions[edge.Target].Type != RelatedResourceType.Document ||
+                    owners[edge.Source] != owners[edge.Target] || !parents.Add(edge.Source)))
+                return false;
+        }
+        if (definitions.Values.Any(resource => resource.Type == RelatedResourceType.Attachment && !parents.Contains(resource.Id)))
+            return false;
+
+        result = new(identities, owners.ToImmutable(), definitions.ToImmutable());
+        return true;
+    }
+
+    internal sealed record SequenceResources(ImmutableDictionary<string, ConfiguredIdentity> Identities,
+        ImmutableDictionary<string, ConfiguredIdentity> Owners, ImmutableDictionary<string, OwnedReadResource> Definitions);
+
+    internal sealed record SequencePlan(RelatedResourceSequence Lifecycle, ImmutableDictionary<string, ConfiguredIdentity> Identities,
         ImmutableDictionary<string, ConfiguredIdentity> Owners, Dictionary<string, LifecycleReadOperation> Operations);
 }

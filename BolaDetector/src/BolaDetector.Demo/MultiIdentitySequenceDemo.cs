@@ -10,30 +10,38 @@ namespace BolaDetector.Demo;
 internal static class MultiIdentitySequenceDemo
 {
     internal static async Task<int> RunAsync(string[] args, CancellationToken cancellationToken, bool runtimeEvidence = false,
-        bool reproduce = false)
+        bool reproduce = false, bool generate = false)
     {
         if (args.Length != 3)
             throw new ArgumentException("Provide the local CRUD OpenAPI specification, mapping and sequence paths.");
 
-        var sequence = await new JsonMultiIdentityReadSequenceLoader().LoadAsync(args[2], cancellationToken);
         var services = new ServiceCollection().AddBolaDetection().AddOpenApiWorkflowValidation().AddLocalHttpRelatedResourceSequences();
-        if (runtimeEvidence || reproduce)
+        if (runtimeEvidence || reproduce || generate)
             services.AddUnifiedDetectionAnalysis();
         services.AddSingleton<ITestCredentialProvider, OwnerCredentials>();
         services.AddSingleton<ILifecycleReadEvidenceVerifier, JsonReadEvidenceVerifier>();
         services.AddTransient<RunMultiIdentityReadSequence>();
+        if (generate)
+        {
+            services.AddTransient<GenerateExecutableSequence>();
+            services.AddSingleton<TraceFindingEvidence>();
+        }
         if (reproduce)
         {
             services.AddSingleton<TraceFindingEvidence>();
             services.AddTransient<ReproduceAuthorizedSequence>();
         }
         using var provider = services.BuildServiceProvider();
-        var result = await provider.GetRequiredService<RunMultiIdentityReadSequence>().ExecuteAsync(args[0], args[1], sequence, cancellationToken);
         var options = new JsonSerializerOptions
         {
             WriteIndented = true,
             Converters = { new JsonStringEnumConverter() }
         };
+        if (generate)
+            return await GenerateAsync(args, provider, options, cancellationToken);
+
+        var sequence = await new JsonMultiIdentityReadSequenceLoader().LoadAsync(args[2], cancellationToken);
+        var result = await provider.GetRequiredService<RunMultiIdentityReadSequence>().ExecuteAsync(args[0], args[1], sequence, cancellationToken);
         if (reproduce)
             return await ReproduceAsync(args, result, provider, options, cancellationToken);
 
@@ -45,6 +53,42 @@ internal static class MultiIdentitySequenceDemo
             OpenApiLifecycleReadOutcome.Cancelled => 130,
             _ => 2
         };
+    }
+
+    private static async Task<int> GenerateAsync(string[] args, IServiceProvider services, JsonSerializerOptions options,
+        CancellationToken cancellationToken)
+    {
+        LifecycleGenerationConfiguration configuration;
+        try
+        {
+            configuration = await new JsonMultiIdentityReadSequenceLoader().LoadGenerationAsync(args[2], cancellationToken);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
+        {
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                Generation = new
+                {
+                    Outcome = ExecutableGenerationOutcome.Invalid,
+                    Diagnostics = new[] { new OpenApiInspectionDiagnostic("EG_INPUT", OpenApiDiagnosticSeverity.Error, "$",
+                        "The local lifecycle generation configuration could not be read or did not match its JSON contract.") }
+                }
+            }, options));
+            return 1;
+        }
+
+        var generated = await services.GetRequiredService<GenerateExecutableSequence>().ExecuteAsync(args[0], args[1], configuration, cancellationToken);
+        var execution = generated.SequenceValidated
+            ? await services.GetRequiredService<RunMultiIdentityReadSequence>().ExecuteGeneratedAsync(generated, cancellationToken)
+            : null;
+        var trace = execution is null ? null : services.GetRequiredService<TraceFindingEvidence>().FromRuntime("generated-owner-sequence", execution);
+        Console.WriteLine(JsonSerializer.Serialize(new { Generation = generated, Execution = execution, Trace = trace }, options));
+        if (generated.Outcome == ExecutableGenerationOutcome.Cancelled || execution?.Outcome == OpenApiLifecycleReadOutcome.Cancelled)
+            return 130;
+        if (generated.Outcome == ExecutableGenerationOutcome.Invalid || execution?.Outcome == OpenApiLifecycleReadOutcome.Invalid)
+            return 1;
+        return generated.Outcome == ExecutableGenerationOutcome.Generated &&
+            execution?.Outcome == OpenApiLifecycleReadOutcome.Verified && trace?.Complete == true ? 0 : 2;
     }
 
     private static async Task<int> ReproduceAsync(string[] args, MultiIdentityReadResult original, IServiceProvider services,

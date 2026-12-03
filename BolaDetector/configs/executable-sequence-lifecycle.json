@@ -1,0 +1,14 @@
+{
+  "resources": [
+    { "id": "alice-document", "type": "Document", "owner": "alice", "value": 17 },
+    { "id": "alice-attachment", "type": "Attachment", "owner": "alice", "value": 23 },
+    { "id": "bob-document", "type": "Document", "owner": "bob", "value": 37 }
+  ],
+  "relationships": [
+    { "source": "alice-attachment", "target": "alice-document", "kind": "ParentChild" },
+    { "source": "bob-document", "target": "alice-document", "kind": "Dependency" }
+  ],
+  "attachmentMutations": [
+    { "resource": "alice-attachment", "writeValue": 41, "delete": true }
+  ]
+}

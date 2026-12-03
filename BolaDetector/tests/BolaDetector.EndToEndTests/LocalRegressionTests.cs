@@ -524,6 +524,53 @@ public class LocalRegressionTests
         Assert.That(ids, Has.Count.EqualTo(6));
     }
 
+    [Test]
+    public async Task Demo_WhenGenerationIsSelected_ExecutesOwnerStepsFromLifecycleInputs()
+    {
+        await using var api = await LocalApiProcess.StartAsync(workspace.FullName, 5081);
+        var directory = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "BolaDetector.sln")))
+            directory = directory.Parent;
+        var configs = Path.Combine(directory!.FullName, "configs");
+        var lifecyclePath = Path.Combine(configs, "executable-sequence-lifecycle.json");
+        using var input = JsonDocument.Parse(await File.ReadAllTextAsync(lifecyclePath));
+        Assert.That(input.RootElement.TryGetProperty("steps", out _), Is.False);
+        await using var demo = await TestProcess.StartAsync("src", "BolaDetector.Demo", workspace.FullName,
+            ["--generate-executable-sequence-demo",
+                Path.Combine(configs, "openapi-lifecycle-read.yaml"),
+                Path.Combine(configs, "multi-identity-read-mapping.json"),
+                lifecyclePath],
+            new Dictionary<string, string> { ["ALICE_TEST_USER"] = "alice", ["BOB_TEST_USER"] = "bob" });
+
+        Assert.That(await demo.WaitForExitAsync(), Is.Zero, demo.Diagnostics);
+        using var parsed = JsonDocument.Parse(demo.StandardOutput);
+        var generation = parsed.RootElement.GetProperty("Generation");
+        var execution = parsed.RootElement.GetProperty("Execution");
+        Assert.That(generation.GetProperty("Outcome").GetString(), Is.EqualTo("Generated"));
+        Assert.That(execution.GetProperty("Outcome").GetString(), Is.EqualTo("Verified"));
+        Assert.That(parsed.RootElement.GetProperty("Trace").GetProperty("Complete").GetBoolean(), Is.True);
+        Assert.That(generation.GetProperty("LogicalOnlyCases").EnumerateArray()
+            .Select(item => item.GetProperty("ExpectedAllowed").GetBoolean()), Is.All.False);
+        var steps = generation.GetProperty("Steps").EnumerateArray().ToArray();
+        Assert.That(steps.Select(step => step.GetProperty("Origin").GetString()), Is.EqualTo(new[]
+            { "OpenApiRead", "OpenApiRead", "ExplicitAttachmentIntent", "ExplicitAttachmentIntent" }));
+        Assert.That(execution.GetProperty("Steps").EnumerateArray().Select(step => step.GetProperty("Step").GetProperty("Id").GetString()),
+            Is.EqualTo(steps.Select(step => step.GetProperty("StepId").GetString())));
+        var bindings = execution.GetProperty("Bindings").EnumerateArray().ToArray();
+        Assert.That(bindings, Has.Length.EqualTo(3));
+        Assert.That(execution.GetProperty("Lifecycle").GetProperty("HasUnresolvedCleanup").GetBoolean(), Is.False);
+        foreach (var binding in bindings)
+        {
+            var identity = binding.GetProperty("Identity");
+            var id = identity.GetProperty("Id").GetGuid();
+            var prefix = identity.GetProperty("Type").GetString() == "Attachment" ? "/documents/attachments/" : "/documents/";
+            using var request = new HttpRequestMessage(HttpMethod.Get, prefix + id.ToString("N"));
+            request.Headers.Add("X-Test-User", binding.GetProperty("Owner").GetString());
+            using var response = await api.Client.SendAsync(request);
+            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        }
+    }
+
     private async Task<JsonDocument> InspectAsync(string path, int exitCode, string command = "--inspect-openapi",
         params string[] additionalArguments)
     {

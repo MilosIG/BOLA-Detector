@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using BolaDetector.Application;
@@ -12,10 +13,39 @@ public sealed class JsonMultiIdentityReadSequenceLoader
         Converters = { new JsonStringEnumConverter(allowIntegerValues: false, namingPolicy: null) }
     };
 
-    public async Task<MultiIdentityReadSequence> LoadAsync(string path, CancellationToken cancellationToken)
+    public Task<MultiIdentityReadSequence> LoadAsync(string path, CancellationToken cancellationToken) =>
+        LoadAsync<MultiIdentityReadSequence>(path, cancellationToken);
+
+    public async Task<LifecycleGenerationConfiguration> LoadGenerationAsync(string path, CancellationToken cancellationToken)
+    {
+        var input = await LoadAsync<GenerationInput>(path, cancellationToken);
+        if (input.Resources.IsDefault || input.Relationships.IsDefault)
+            throw new JsonException("Lifecycle resources and relationships must be arrays.");
+        var resources = input.Resources.Select(item => item is null
+            ? throw new JsonException("A lifecycle resource must be an object.")
+            : new OwnedReadResource(item.Id, item.Type, item.Owner, item.Value)).ToImmutableArray();
+        return new(resources, input.Relationships, input.AttachmentMutations);
+    }
+
+    private static async Task<T> LoadAsync<T>(string path, CancellationToken cancellationToken) where T : class
     {
         await using var input = File.OpenRead(path);
-        return await JsonSerializer.DeserializeAsync<MultiIdentityReadSequence>(input, Options, cancellationToken)
-            ?? throw new ArgumentException("A sequence definition is required.");
+        return await JsonSerializer.DeserializeAsync<T>(input, Options, cancellationToken)
+            ?? throw new ArgumentException("A sequence or lifecycle generation definition is required.");
+    }
+
+    private sealed class GenerationInput
+    {
+        public required ImmutableArray<GenerationResource> Resources { get; init; }
+        public required ImmutableArray<ResourceRelationship> Relationships { get; init; }
+        public ImmutableArray<AttachmentMutationIntent> AttachmentMutations { get; init; }
+    }
+
+    private sealed class GenerationResource
+    {
+        public required string Id { get; init; }
+        public required RelatedResourceType Type { get; init; }
+        public required string Owner { get; init; }
+        public required int Value { get; init; }
     }
 }
