@@ -20,7 +20,7 @@ public sealed class DiscoverOpenApi
             return Failure([.. diagnostics,
                 new("OD_INPUT", OpenApiDiagnosticSeverity.Error, "/paths", "The normalized path and operation collections are required.")]);
         var inputs = specification.Paths.SelectMany(path => path.Operations.Select(operation =>
-            new OperationInput(path.Template, operation))).OrderBy(item => item.Key, StringComparer.Ordinal).ToArray();
+            new OperationInput(path.Template, operation) { PathServers = path.Servers })).OrderBy(item => item.Key, StringComparer.Ordinal).ToArray();
         if (inputs.Select(item => item.Key).Distinct(StringComparer.Ordinal).Count() != inputs.Length)
             return Failure([.. diagnostics,
                 new("OD_DUPLICATE_OPERATION", OpenApiDiagnosticSeverity.Error, "/paths", "A method and path must identify a single operation.")]);
@@ -62,7 +62,8 @@ public sealed class DiscoverOpenApi
                 Warn(diagnostics, "OD_MULTIPLE_IDENTIFIERS", input.Key, "Multiple identifiers require explicit resource-role selection.");
 
             operations.Add(new(input.Key, input.Path, input.Metadata, classification, structure.Target?.Key,
-                structure.Resources.Select(resource => resource.Key).ToImmutableArray(), candidates, structure.Evidence));
+                structure.Resources.Select(resource => resource.Key).ToImmutableArray(), candidates, structure.Evidence)
+            { PathServers = input.PathServers });
             for (var index = 0; index < structure.Resources.Length; index++)
             {
                 var resource = structure.Resources[index];
@@ -117,6 +118,7 @@ public sealed class DiscoverOpenApi
 
     private sealed record OperationInput(string Path, OpenApiOperationMetadata Metadata)
     {
+        public ImmutableArray<string> PathServers { get; init; } = [];
         public string Key => Metadata.Method + " " + Path;
     }
 }

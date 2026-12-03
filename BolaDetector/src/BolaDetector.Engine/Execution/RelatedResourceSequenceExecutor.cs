@@ -2,9 +2,20 @@ using BolaDetector.Application;
 
 namespace BolaDetector.Engine;
 
-public sealed class RelatedResourceSequenceExecutor(IRelatedResourceSessionFactory sessions) : IRelatedResourceSequenceExecutor
+public sealed class RelatedResourceSequenceExecutor(IRelatedResourceSessionFactory sessions) : ILiveRelatedResourceSequenceExecutor
 {
-    public async Task<RelatedResourceResult> ExecuteAsync(RelatedResourceSequence sequence, CancellationToken cancellationToken)
+    public Task<RelatedResourceResult> ExecuteAsync(RelatedResourceSequence sequence, CancellationToken cancellationToken) =>
+        ExecuteCoreAsync(sequence, null, cancellationToken);
+
+    public Task<RelatedResourceResult> ExecuteAsync(RelatedResourceSequence sequence,
+        Func<RelatedResourceResult, CancellationToken, Task> observeBeforeCleanup, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(observeBeforeCleanup);
+        return ExecuteCoreAsync(sequence, observeBeforeCleanup, cancellationToken);
+    }
+
+    private async Task<RelatedResourceResult> ExecuteCoreAsync(RelatedResourceSequence sequence,
+        Func<RelatedResourceResult, CancellationToken, Task>? observeBeforeCleanup, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(sequence);
         var plan = new RelatedResourcePlan(sequence);
@@ -26,6 +37,12 @@ public sealed class RelatedResourceSequenceExecutor(IRelatedResourceSessionFacto
                     failure = error;
                     break;
                 }
+            }
+
+            if (failure is null && observeBeforeCleanup is not null)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await observeBeforeCleanup(registry.Snapshot(null, false), cancellationToken);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

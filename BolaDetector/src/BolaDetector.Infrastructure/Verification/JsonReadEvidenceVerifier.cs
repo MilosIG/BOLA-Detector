@@ -6,20 +6,34 @@ using BolaDetector.Application;
 
 namespace BolaDetector.Infrastructure;
 
-public sealed class JsonReadEvidenceVerifier : IReadEvidenceVerifier
+public sealed class JsonReadEvidenceVerifier : IReadEvidenceVerifier, ILifecycleReadEvidenceVerifier
 {
+    public ReadEvidence VerifyDocument(ResourceState baseline, ObservedResponse actual, ValidatedDetectionConfiguration configuration)
+    {
+        var id = baseline.Identity.Id.ToString("N");
+        var expected = new JsonObject { ["id"] = id, ["title"] = LocalHttpRelatedResourceSessions.DocumentTitle(baseline.Value) };
+        return Compare(id, (expected, ReadEvidenceIssue.None), Read(actual), true, expected.ToJsonString(), configuration);
+    }
+
     public ReadEvidence Verify(string resourceId, ObservedResponse baseline, ObservedResponse actual,
+        ValidatedDetectionConfiguration configuration)
+    {
+        var expected = Read(baseline);
+        var received = ReferenceEquals(baseline, actual) ? expected : Read(actual);
+        var baselineSucceeded = baseline.Observation.StatusCode is >= 200 and < 300 && baseline.Observation.Error is null;
+        return Compare(resourceId, expected, received, baselineSucceeded, baseline.Body, configuration);
+    }
+
+    private static ReadEvidence Compare(string resourceId, (JsonObject? Body, ReadEvidenceIssue Issue) expected,
+        (JsonObject? Body, ReadEvidenceIssue Issue) received, bool baselineSucceeded, string? baselineBody,
         ValidatedDetectionConfiguration configuration)
     {
         if (configuration.ProtectedProperties is not { Count: > 0 } ||
             configuration.ProtectedProperties.Any(property => !DetectionInputPolicy.IsProtectedProperty(property)))
             throw new ArgumentException("At least one protected property other than id is required.");
 
-        var expected = Read(baseline);
-        var received = ReferenceEquals(baseline, actual) ? expected : Read(actual);
         var baselineIdentity = VerifyIdentity(expected.Body, resourceId);
         var actualIdentity = VerifyIdentity(received.Body, resourceId);
-        var baselineSucceeded = baseline.Observation.StatusCode is >= 200 and < 300 && baseline.Observation.Error is null;
         var canCompare = baselineSucceeded && baselineIdentity == true && actualIdentity == true;
         var fields = configuration.ProtectedProperties.Order(StringComparer.Ordinal).Select(name =>
         {
@@ -37,7 +51,7 @@ public sealed class JsonReadEvidenceVerifier : IReadEvidenceVerifier
         var verified = baselineSucceeded && baselineIdentity == true && baselineFields == ReadEvidenceCompleteness.Complete;
         var matched = verified && actualIdentity == true && actualFields == ReadEvidenceCompleteness.Complete &&
             fields.All(field => field.Comparison == ReadFieldComparison.Equal);
-        return new(verified, matched, matched ? Fingerprint(baseline.Body!, fields.Select(field => field.Name)) : null)
+        return new(verified, matched, matched ? Fingerprint(baselineBody!, fields.Select(field => field.Name)) : null)
         {
             Details = new(new(baselineIdentity, baselineFields, expected.Issue), new(actualIdentity, actualFields, received.Issue),
                 fields, comparisonFields)

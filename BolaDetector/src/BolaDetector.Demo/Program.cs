@@ -31,6 +31,9 @@ try
     if (args.FirstOrDefault() == "--openapi-read-integration-demo")
         return await OpenApiOwnerReadDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
 
+    if (args.FirstOrDefault() == "--openapi-lifecycle-read-demo")
+        return await OpenApiLifecycleReadDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
+
     if (args.FirstOrDefault() == "--validate-openapi-workflow")
         return await OpenApiWorkflowDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);
 

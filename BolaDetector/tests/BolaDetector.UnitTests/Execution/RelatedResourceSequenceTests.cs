@@ -17,6 +17,31 @@ public class RelatedResourceSequenceTests
             new("child", RelatedResourceOperation.Observe)
         ]);
 
+    [Test]
+    public async Task Execute_WhenLiveObservationIsCancelled_CleansUpWithIndependentDeadline()
+    {
+        var session = new Harness();
+        using var cancellation = new CancellationTokenSource();
+        RelatedResourceResult? live = null;
+        var executor = new RelatedResourceSequenceExecutor(session);
+
+        var result = await executor.ExecuteAsync(Sequence, (snapshot, token) =>
+        {
+            live = snapshot;
+            Assert.That(session.Operations.Any(operation => operation.StartsWith("delete", StringComparison.Ordinal)), Is.False);
+            cancellation.Cancel();
+            return Task.FromCanceled(token);
+        }, cancellation.Token);
+
+        Assert.That(live, Is.Not.Null);
+        Assert.That(live!.ExecutionId, Is.EqualTo(result.ExecutionId));
+        Assert.That(live.Resources.Select(resource => resource.Cleanup), Is.All.EqualTo(ResourceCleanupStatus.Required));
+        Assert.That(result.Cancelled, Is.True);
+        Assert.That(result.Resources.Select(resource => resource.Cleanup), Is.All.EqualTo(ResourceCleanupStatus.Completed));
+        Assert.That(session.Operations.Where(operation => operation.StartsWith("delete", StringComparison.Ordinal)),
+            Is.EqualTo(new[] { "delete:Attachment", "delete:Document" }));
+    }
+
     [TestCase("source")]
     [TestCase("target")]
     [TestCase("self")]

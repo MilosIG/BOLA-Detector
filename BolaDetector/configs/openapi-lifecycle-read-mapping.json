@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "authorizationModel": "openapi-lifecycle-authorization.json",
+  "resources": [
+    {
+      "resourceKey": "/documents",
+      "resourceType": "document"
+    }
+  ],
+  "relationships": [],
+  "operations": [
+    {
+      "operationKey": "GET /documents/{documentId}",
+      "meaning": "Read",
+      "targetResourceKey": "/documents",
+      "authorizationResourceKey": "/documents",
+      "rule": {
+        "resourceType": "document",
+        "action": "read"
+      },
+      "identifiers": [
+        {
+          "parameterName": "documentId",
+          "location": "path",
+          "resourceKey": "/documents",
+          "role": "Target"
+        }
+      ]
+    }
+  ]
+}

@@ -16,7 +16,10 @@ public sealed record OpenApiIdentifierCandidate(string OperationKey, int Segment
     ImmutableArray<OpenApiDiscoveryEvidence> Evidence);
 public sealed record OpenApiDiscoveredOperation(string Key, string Path, OpenApiOperationMetadata Metadata,
     OpenApiOperationCandidate Classification, string? TargetResourceKey, ImmutableArray<string> ResourceKeys,
-    ImmutableArray<OpenApiIdentifierCandidate> IdentifierCandidates, ImmutableArray<OpenApiDiscoveryEvidence> Evidence);
+    ImmutableArray<OpenApiIdentifierCandidate> IdentifierCandidates, ImmutableArray<OpenApiDiscoveryEvidence> Evidence)
+{
+    internal ImmutableArray<string> PathServers { get; init; } = [];
+}
 public sealed record OpenApiResourceCandidate(string Key, string CollectionSegment, ImmutableArray<string> Operations,
     ImmutableArray<OpenApiDiscoveryEvidence> Evidence);
 public sealed record OpenApiRelationshipCandidate(string ParentResourceKey, string ChildResourceKey,

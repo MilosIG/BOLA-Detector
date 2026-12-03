@@ -341,6 +341,17 @@ dotnet run --project src/BolaDetector.Demo -c Release --no-build -- --read-evide
 
 Offline demonstracija koristi sintetički JSON i isti verifikator kao Read tok. Izvještaj prikazuje identitet resursa, dostupnost konfigurisanih polja i rezultate poređenja bez njihovih vrijednosti. [Izvještaj faze 8.6.2](docs/implementation-v8-6-2-read-evidence-improvements.md)
 
+### OpenAPI Read nad resursom kreiranim tokom izvršavanja
+
+Pokreni kontrolisani API na portu 5081 kao u prethodnom primjeru. U drugom terminalu, iz direktorija rješenja, pokreni:
+
+```powershell
+$env:ALICE_TEST_USER = 'alice'
+dotnet run --project src/BolaDetector.Demo -c Release --no-build -- --openapi-lifecycle-read-demo configs/openapi-lifecycle-read.yaml configs/openapi-lifecycle-read-mapping.json
+```
+
+Tok kreira dokument i prilog, veže OpenAPI slučaj za potvrđeni ID dokumenta, provjerava Read vlasnika i uklanja prilog prije dokumenta. Izvještaj sadrži porijeklo vezivanja, poređenje zaštićenog naslova i ishod čišćenja. Obuhvat je autorizovana osnovica vlasnika na lokalnom API-ju. [Izvještaj faze 8.6.3](docs/implementation-v8-6-3-lifecycle-and-detection-integration.md)
+
 ## Ostali dijelovi šablona
 
 Glavni `BolaDetector.Api` ima MySQL/EF Core/Identity osnovu i nije potreban za demo. Za bazu i migracije:

@@ -48,6 +48,12 @@ public interface IRelatedResourceSequenceExecutor
     Task<RelatedResourceResult> ExecuteAsync(RelatedResourceSequence sequence, CancellationToken cancellationToken);
 }
 
+public interface ILiveRelatedResourceSequenceExecutor : IRelatedResourceSequenceExecutor
+{
+    Task<RelatedResourceResult> ExecuteAsync(RelatedResourceSequence sequence,
+        Func<RelatedResourceResult, CancellationToken, Task> observeBeforeCleanup, CancellationToken cancellationToken);
+}
+
 public sealed record RelatedResourceEvent(int Order, string Resource, string Operation, string Outcome);
 public sealed record TrackedRelatedResource(RelatedResource Definition, Guid CreationKey, ResourceIdentity? Identity,
     bool Recovered, ResourceCleanupStatus Cleanup, RelatedResourceSnapshot? LastConfirmedState,

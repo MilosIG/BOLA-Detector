@@ -1,0 +1,36 @@
+openapi: 3.0.3
+info:
+  title: BolaTestApi authorized lifecycle document Read
+  version: 1.0.0
+servers:
+  - url: /
+security:
+  - fixtureOwner: []
+components:
+  securitySchemes:
+    fixtureOwner:
+      type: apiKey
+      in: header
+      name: X-Test-User
+paths:
+  /documents/{documentId}:
+    get:
+      operationId: lifecycleDocumentRead
+      parameters:
+        - name: documentId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Dynamically created document returned to its owner
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  title:
+                    type: string

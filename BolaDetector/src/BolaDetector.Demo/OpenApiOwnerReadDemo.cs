@@ -31,7 +31,7 @@ internal static class OpenApiOwnerReadDemo
         };
     }
 
-    private sealed class FixtureOwnerCredentialProvider : ITestCredentialProvider
+    internal sealed class FixtureOwnerCredentialProvider : ITestCredentialProvider
     {
         private readonly EnvironmentTestCredentialProvider provider = new();
 

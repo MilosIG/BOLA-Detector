@@ -12,6 +12,8 @@ public sealed class LocalHttpRelatedResourceSessions(HttpClient client) : IRelat
 {
     public IRelatedResourceSession Open() => new Session(client);
 
+    internal static string DocumentTitle(int value) => value.ToString(CultureInfo.InvariantCulture);
+
     private sealed class Session(HttpClient client) : IRelatedResourceSession
     {
         private const string Documents = "/documents";
@@ -87,7 +89,7 @@ public sealed class LocalHttpRelatedResourceSessions(HttpClient client) : IRelat
             {
                 var record = json.RootElement.Deserialize<DocumentCreationResponse>(JsonOptions);
                 key = record?.Key ?? Guid.Empty;
-                var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Title(intent.Value))));
+                var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(DocumentTitle(intent.Value))));
                 state = record?.IntentDigest == digest
                     ? ToState(RelatedResourceType.Document, record.Id, record.Owner, record.Organization, null, intent.Value)
                     : null;
@@ -166,9 +168,8 @@ public sealed class LocalHttpRelatedResourceSessions(HttpClient client) : IRelat
         private static Task<bool> AcknowledgedAsync(HttpResponseMessage response, CancellationToken token) =>
             Task.FromResult(response.StatusCode == HttpStatusCode.NoContent);
 
-        private static string Title(int value) => value.ToString(CultureInfo.InvariantCulture);
         private static object CreateBody(RelatedResourceType type, int value) =>
-            type == RelatedResourceType.Document ? new { title = Title(value) } : new { value };
+            type == RelatedResourceType.Document ? new { title = DocumentTitle(value) } : new { value };
         private static string Collection(RelatedResourceType type) => type switch
         {
             RelatedResourceType.Document => Documents,

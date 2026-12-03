@@ -120,7 +120,8 @@ public static class DetectionServiceCollectionExtensions
 
     public static IServiceCollection AddLocalHttpRelatedResourceSequences(this IServiceCollection services)
     {
-        services.AddTransient<IRelatedResourceSequenceExecutor, RelatedResourceSequenceExecutor>();
+        services.AddTransient<ILiveRelatedResourceSequenceExecutor, RelatedResourceSequenceExecutor>();
+        services.AddTransient<IRelatedResourceSequenceExecutor>(provider => provider.GetRequiredService<ILiveRelatedResourceSequenceExecutor>());
         services.AddHttpClient<IRelatedResourceSessionFactory, LocalHttpRelatedResourceSessions>(
                 client => client.Timeout = Timeout.InfiniteTimeSpan)
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false });

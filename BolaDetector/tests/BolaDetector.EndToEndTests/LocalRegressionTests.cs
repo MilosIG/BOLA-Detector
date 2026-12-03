@@ -379,6 +379,40 @@ public class LocalRegressionTests
         Assert.That(root.GetProperty("PersistedEquivalent").GetBoolean(), Is.True);
     }
 
+    [Test]
+    public async Task Demo_WhenLifecycleReadIsSelected_VerifiesDynamicDocumentAndCleansUpBothResources()
+    {
+        await using var api = await LocalApiProcess.StartAsync(workspace.FullName, 5081);
+        var directory = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "BolaDetector.sln")))
+            directory = directory.Parent;
+        var configs = Path.Combine(directory!.FullName, "configs");
+        await using var demo = await TestProcess.StartAsync("src", "BolaDetector.Demo", workspace.FullName,
+            ["--openapi-lifecycle-read-demo",
+                Path.Combine(configs, "openapi-lifecycle-read.yaml"),
+                Path.Combine(configs, "openapi-lifecycle-read-mapping.json")],
+            new Dictionary<string, string> { ["ALICE_TEST_USER"] = "alice" });
+
+        Assert.That(await demo.WaitForExitAsync(), Is.Zero, demo.Diagnostics);
+        using var parsed = JsonDocument.Parse(demo.StandardOutput);
+        var report = parsed.RootElement;
+        Assert.That(report.GetProperty("Outcome").GetString(), Is.EqualTo("Verified"));
+        Assert.That(report.GetProperty("Evidence").GetProperty("ProtectedDataMatched").GetBoolean(), Is.True);
+        Assert.That(report.GetProperty("Lifecycle").GetProperty("HasUnresolvedCleanup").GetBoolean(), Is.False);
+        var bindings = report.GetProperty("Resources");
+        Assert.That(bindings.GetArrayLength(), Is.EqualTo(2));
+        var document = bindings[0].GetProperty("Identity").GetProperty("Id").GetGuid();
+        var attachment = bindings[1].GetProperty("Identity").GetProperty("Id").GetGuid();
+        Assert.That(bindings[1].GetProperty("Parent").GetProperty("Id").GetGuid(), Is.EqualTo(document));
+        Assert.That(report.GetProperty("ReadBinding").GetProperty("Resource").GetProperty("Id").GetString(),
+            Is.EqualTo(document.ToString("N")));
+        api.Client.DefaultRequestHeaders.Add("X-Test-User", "alice");
+        using var absentDocument = await api.Client.GetAsync($"/documents/{document:N}");
+        using var absentAttachment = await api.Client.GetAsync($"/documents/attachments/{attachment:N}");
+        Assert.That(absentDocument.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        Assert.That(absentAttachment.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+    }
+
     private async Task<JsonDocument> InspectAsync(string path, int exitCode, string command = "--inspect-openapi",
         params string[] additionalArguments)
     {
