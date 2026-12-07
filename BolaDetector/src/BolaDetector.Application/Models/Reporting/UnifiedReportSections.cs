@@ -126,10 +126,13 @@ public sealed record UnifiedReportSections
 
     private static bool MatchesReplayLifecycle(ArtifactSequence sequence, UnifiedAssessment assessment) =>
         assessment.Lifecycle is { } history && sequence.ExecutionId == history.ExecutionId && sequence.Source == assessment.Source &&
+        !sequence.Resources.IsDefault && !sequence.Relationships.IsDefault && !sequence.Steps.IsDefault &&
         sequence.Resources.ToHashSet().SetEquals(history.Resources.Select(item => item.Definition)) &&
         sequence.Relationships.ToHashSet().SetEquals(history.Relationships) &&
-        sequence.Steps.Select(step => (step.Order, step.LogicalResource, Category: step.Category.ToString()))
-            .SequenceEqual(history.Events.Select(item => (item.Order, item.Resource, item.Operation)));
+        sequence.Steps.All(step => step is not null) &&
+        sequence.Steps.Select(step => (step.Order, step.LogicalResource, Category: step.Category.ToString(), step.Outcome))
+            .SequenceEqual(history.Events.Select(item => (item.Order, item.Resource, item.Operation,
+                BuildRecordedEvidenceArtifact.Outcome(item.Outcome) ?? ArtifactStepOutcome.Unrecognized)));
 
     private static bool MatchesReduction(RegressionSequenceValidationResult result)
     {
@@ -149,6 +152,11 @@ public sealed record UnifiedReportSections
                 result.OriginalExecution.Completed && result.ReducedExecution.Completed &&
                 result.OriginalExecution.Cleanup is ResourceCleanupStatus.NotRequired or ResourceCleanupStatus.Completed &&
                 result.ReducedExecution.Cleanup is ResourceCleanupStatus.NotRequired or ResourceCleanupStatus.Completed &&
+                ValidateDocumentRegressionSequence.ObservationsMatchAssertionOrder(result.OriginalExecution.Observations, comparison.RequiredAssertionIds) &&
+                ValidateDocumentRegressionSequence.ObservationsMatchAssertionOrder(result.ReducedExecution.Observations, comparison.RequiredAssertionIds) &&
+                result.Original.Where(step => comparison.RequiredAssertionIds.Contains(step.Id))
+                    .Select(step => ValidateDocumentRegressionSequence.CompareAssertion(step, result.OriginalExecution, result.ReducedExecution))
+                    .SequenceEqual(result.Assertions) &&
                 result.Assertions.All(item => item.OriginalOutcome == RegressionAssertionOutcome.Passed &&
                     item.ReducedOutcome == RegressionAssertionOutcome.Passed));
     }

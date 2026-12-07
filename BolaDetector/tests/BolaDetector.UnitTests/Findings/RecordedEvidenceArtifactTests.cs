@@ -91,6 +91,18 @@ public class RecordedEvidenceArtifactTests
         Assert.That(steps.RemoveAt(0), Has.Length.EqualTo(2));
         Assert.That(artifact.Sequence!.Steps, Has.Length.EqualTo(3));
         Assert.That(builder.Execute(assessment, lifecycle with { ExecutionId = Guid.Empty }).Diagnostics.Single().Code, Is.EqualTo("RA_SCOPE"));
+        var replay = new CompareReplayResults().Compare(new ReanalyzeRecordedEvidence(validator).Execute(artifact));
+        var linked = new UnifiedReportSections { Replay = [replay] };
+        var report = RunUnifiedDetectionAnalysis.Compose("lifecycle-replay", [assessment], linked);
+        Assert.That(report.Coverage.SubmittedAssessments, Is.EqualTo(1));
+        Assert.That(report.Coverage.ExecutedAssessments, Is.EqualTo(1));
+        Assert.That(report.Coverage.UniqueFindings, Is.Zero);
+
+        var changedOutcome = sequence with { Steps = steps.SetItem(1, steps[1] with { Outcome = ArtifactStepOutcome.DeleteUnconfirmed }) };
+        var contradictory = replay with { Artifact = replay.Artifact! with { Sequence = changedOutcome } };
+        Assert.Throws<ArgumentException>(() => RunUnifiedDetectionAnalysis.Compose("lifecycle-replay", [assessment],
+            linked with { Replay = [contradictory] }));
+
         var cleanupAsOperationEvidence = lifecycle with
         {
             History = lifecycle.History.SetItem(2, lifecycle.History[2] with { Operation = "CleanupVerifyAbsent" })

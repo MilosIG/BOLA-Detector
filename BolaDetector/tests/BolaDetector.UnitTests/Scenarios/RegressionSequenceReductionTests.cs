@@ -27,6 +27,9 @@ public sealed class RegressionSequenceReductionTests
         var result = validator.Validate(Fixture);
         var repeated = validator.Validate(Fixture);
         var report = RunUnifiedDetectionAnalysis.Compose("functional-only", [], new UnifiedReportSections { FunctionalReduction = result });
+        var missingObservations = result with { ReducedExecution = result.ReducedExecution! with { Observations = [] } };
+        Assert.Throws<ArgumentException>(() => RunUnifiedDetectionAnalysis.Compose("functional-only", [],
+            new UnifiedReportSections { FunctionalReduction = missingObservations }));
 
         Assert.Multiple(() =>
         {

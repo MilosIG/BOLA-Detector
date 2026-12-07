@@ -95,7 +95,7 @@ public sealed class ValidateDocumentRegressionSequence(IDocumentRegressionExecut
         }
     }
 
-    private static bool ObservationsMatchAssertionOrder(ImmutableArray<RegressionAssertionObservation> observations,
+    internal static bool ObservationsMatchAssertionOrder(ImmutableArray<RegressionAssertionObservation> observations,
         ImmutableArray<string> requiredIds)
     {
         if (observations.IsDefault || observations.Any(observation => observation is null))
@@ -111,7 +111,7 @@ public sealed class ValidateDocumentRegressionSequence(IDocumentRegressionExecut
     private static bool CleanupSucceeded(ResourceCleanupStatus cleanup) =>
         cleanup is ResourceCleanupStatus.NotRequired or ResourceCleanupStatus.Completed;
 
-    private static RegressionAssertionComparison CompareAssertion(
+    internal static RegressionAssertionComparison CompareAssertion(
         DocumentRegressionStep step, RegressionSequenceExecution? original, RegressionSequenceExecution? reduced)
     {
         var expected = step.Operation switch

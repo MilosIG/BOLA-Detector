@@ -99,7 +99,7 @@ public sealed class BuildRecordedEvidenceArtifact(ValidateRecordedEvidenceArtifa
         return new(lifecycle.ExecutionId, source, [.. lifecycle.Resources.Select(item => item.Definition)], lifecycle.Relationships, steps.ToImmutable());
     }
 
-    private static ArtifactStepOutcome? Outcome(string? value) => value is null ? null :
+    internal static ArtifactStepOutcome? Outcome(string? value) => value is null ? null :
         Enum.TryParse<ArtifactStepOutcome>(value, out var outcome) && outcome.ToString() == value ? outcome : ArtifactStepOutcome.Unrecognized;
 
     private static string? Fingerprint(string? evidence)
