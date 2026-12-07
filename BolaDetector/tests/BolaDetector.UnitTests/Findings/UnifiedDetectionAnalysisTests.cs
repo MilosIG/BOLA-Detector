@@ -73,6 +73,63 @@ public class UnifiedDetectionAnalysisTests
         Assert.Throws<ArgumentException>(() => CreateWorkflow().Execute("report", inputs));
     }
 
+    [Test]
+    public void Compose_SeparatesExecutionEvidenceAndUniqueFindingsFromOptionalResults()
+    {
+        var execution = Guid.NewGuid();
+        var scenario = Guid.NewGuid();
+        var finding = new VulnerabilityFinding(Guid.NewGuid(), execution, FindingVerdict.ConfirmedViolation, "Fixture");
+        var row = (Read with
+        {
+            ExpectedAllowed = false,
+            Verdict = finding.Verdict,
+            ExecutionTrace = new(execution, scenario,
+            ExecutionStatus.Completed, finding, null, null, null, null, null, new(true, true, null))
+        });
+        var analysis = CreateWorkflow();
+        var report = analysis.Execute("original",
+            [new ReadAssessmentInput("one", row, AssessmentSource.ReadExecution),
+                new ReadAssessmentInput("two", row, AssessmentSource.ReadExecution)]);
+        var validator = new ValidateRecordedEvidenceArtifact();
+        var artifact = new BuildRecordedEvidenceArtifact(validator).Execute(report.Assessments[0]).Artifact!;
+        var replay = new CompareReplayResults().Compare(new ReanalyzeRecordedEvidence(validator).Execute(artifact));
+        var logical = new AuthorizationVerification("planned", "GET /documents/{id}", "document",
+            new("document", "read", true, true), AuthorizationContext.CrossOrganization, false,
+            AuthorizationEvidenceSource.LogicalPlan, AuthorizationVerificationOutcome.Unexecuted);
+        var sections = new UnifiedReportSections { Verification = [logical], Replay = [replay] };
+        var composed = RunUnifiedDetectionAnalysis.Compose("combined", report.Assessments, sections);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(composed.Coverage.SubmittedAssessments, Is.EqualTo(2));
+            Assert.That(composed.Coverage.ExecutedAssessments, Is.EqualTo(2));
+            Assert.That(composed.Coverage.SufficientEvidenceAssessments, Is.EqualTo(2));
+            Assert.That(composed.Coverage.UniqueFindings, Is.EqualTo(1));
+            Assert.That(composed.Coverage.ExecutedVerificationCases, Is.Zero);
+            Assert.That(composed.Coverage.UnexecutedLogicalCases, Is.EqualTo(1));
+            Assert.That(composed.Assessments[0].ScenarioId, Is.EqualTo(scenario));
+            Assert.That(composed.Sections!.Replay[0].OriginalVerdict, Is.EqualTo(finding.Verdict));
+            Assert.That(composed.Sections.Replay[0].CalculatedVerdict, Is.EqualTo(finding.Verdict));
+        });
+
+        var altered = replay with { Artifact = replay.Artifact! with { ExecutionId = Guid.NewGuid() } };
+        Assert.Throws<ArgumentException>(() => RunUnifiedDetectionAnalysis.Compose("combined", report.Assessments,
+            sections with { Replay = [altered] }));
+        Assert.Throws<ArgumentException>(() => RunUnifiedDetectionAnalysis.Compose("combined", report.Assessments,
+            sections with { Verification = [logical with { ExecutionId = execution }] }));
+    }
+
+    [Test]
+    public void Compose_EmptyAssessmentPopulationHasUndefinedFractions()
+    {
+        var report = RunUnifiedDetectionAnalysis.Compose("empty", []);
+
+        Assert.That(report.Total, Is.Zero);
+        Assert.That(report.Coverage.ExecutionFraction, Is.Null);
+        Assert.That(report.Coverage.EvidenceFraction, Is.Null);
+        Assert.That(report.Sections, Is.Null);
+    }
+
     private static RunUnifiedDetectionAnalysis CreateWorkflow()
     {
         var oracle = new AuthorizationOracle();

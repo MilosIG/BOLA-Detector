@@ -59,6 +59,14 @@ public sealed class OpenApiFindingIntegrationTests
             Assert.That(assessed.VerificationCaseId, Is.EqualTo(plan.Id));
             Assert.That(assessed.Evidence.FindingId, Is.EqualTo(finding.Id));
             Assert.That(assessed.Evidence.Source, Is.EqualTo(AuthorizationEvidenceSource.ConfiguredRuntime));
+            var oracle = new AuthorizationOracle();
+            var analysis = new RunUnifiedDetectionAnalysis(new(oracle, new JsonRecordedWriteEvidencePreparer()), new(oracle));
+            var report = analysis.Execute("configured", [new ReadAssessmentInput("read", result, AssessmentSource.ReadExecution)]);
+            var sections = new UnifiedReportSections { OpenApi = workflow, Correspondence = [new("read", assessed)] };
+            Assert.That(RunUnifiedDetectionAnalysis.Compose("linked", report.Assessments, sections).Coverage.UniqueFindings, Is.EqualTo(1));
+            var wrongResource = assessed with { Evidence = assessed.Evidence with { ResourceId = "unrelated" } };
+            Assert.Throws<ArgumentException>(() => RunUnifiedDetectionAnalysis.Compose("linked", report.Assessments,
+                sections with { Correspondence = [new("read", wrongResource)] }));
         }
     }
 

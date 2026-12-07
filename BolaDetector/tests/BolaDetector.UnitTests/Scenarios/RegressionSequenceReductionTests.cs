@@ -26,6 +26,7 @@ public sealed class RegressionSequenceReductionTests
         var validator = new ValidateDocumentRegressionSequence(new InMemoryDocumentRegressionExecutor());
         var result = validator.Validate(Fixture);
         var repeated = validator.Validate(Fixture);
+        var report = RunUnifiedDetectionAnalysis.Compose("functional-only", [], new UnifiedReportSections { FunctionalReduction = result });
 
         Assert.Multiple(() =>
         {
@@ -40,6 +41,8 @@ public sealed class RegressionSequenceReductionTests
             Assert.That(result.Assertions, Is.EqualTo(repeated.Assertions));
             Assert.That(result.OriginalExecution.Cleanup, Is.EqualTo(ResourceCleanupStatus.NotRequired));
             Assert.That(result.ReducedExecution.Cleanup, Is.EqualTo(ResourceCleanupStatus.NotRequired));
+            Assert.That(report.Sections!.FunctionalReduction, Is.SameAs(result));
+            Assert.That(report.Coverage.SubmittedAssessments, Is.Zero);
         });
     }
 

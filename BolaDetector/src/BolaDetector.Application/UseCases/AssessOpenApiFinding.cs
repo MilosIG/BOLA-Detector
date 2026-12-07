@@ -140,7 +140,7 @@ public sealed class AssessOpenApiFinding(VerifyControlledAuthorization verificat
         return new(status, operationKey, cases[0].Id, evidence, diagnostic is null ? [] : [diagnostic]);
     }
 
-    private static bool MatchesConfiguredRoute(OpenApiWorkflowConsistency consistency, string mappedKey, string configuredKey)
+    internal static bool MatchesConfiguredRoute(OpenApiWorkflowConsistency consistency, string mappedKey, string configuredKey)
     {
         var identifiers = consistency.ParameterContracts.Where(contract => contract.OperationKey == mappedKey && contract.Consistent)
             .SelectMany(contract => contract.Parameters)

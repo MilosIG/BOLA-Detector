@@ -26,7 +26,7 @@ public sealed class UnifiedAssessment
     internal UnifiedAssessment(string id, AssessmentOperation operation, AssessmentSource source, FindingAnalysis finding,
         Guid? scenarioId = null, Guid? executionId = null, ScenarioResult? read = null,
         RecordedWriteAssessment? write = null, RecordedDeleteAssessment? delete = null, bool? unresolvedCleanup = null,
-        AccessRule? recordedRule = null)
+        AccessRule? recordedRule = null, Guid? actorOrganizationId = null, LifecycleReadHistory? lifecycle = null)
     {
         Id = id;
         Operation = operation;
@@ -39,6 +39,8 @@ public sealed class UnifiedAssessment
         Delete = delete;
         HasUnresolvedCleanup = unresolvedCleanup;
         RecordedRule = recordedRule;
+        ActorOrganizationId = actorOrganizationId ?? read?.ExecutionTrace?.Actor?.OrganizationId;
+        Lifecycle = lifecycle;
     }
 
     public string Id { get; }
@@ -52,7 +54,15 @@ public sealed class UnifiedAssessment
     public RecordedDeleteAssessment? Delete { get; }
     public WriteObservationScope? Scope => Write?.Scope ?? Delete?.Scope;
     public string? ActualResourceId => Read?.ResourceId ?? Scope?.Resource.Id;
-    public Guid? ActorId => Write?.ActorId ?? Delete?.ActorId;
+    public Guid? ActorId => Write?.ActorId ?? Delete?.ActorId ?? Read?.ExecutionTrace?.Actor?.Id;
+    public Guid? ActorOrganizationId { get; }
+    public Guid? FindingId => Read?.ExecutionTrace?.Finding?.Id;
+    public ExecutionStatus? ExecutionStatus => Read?.ExecutionTrace?.Status;
+    public TestResource? Resource => Scope?.Resource ?? Read?.ExecutionTrace?.Resource;
+    public AccessRule? Rule => RecordedRule;
+    public AuthorizationContext? AuthorizationContext => ActorId is { } actor && ActorOrganizationId is { } organization && Resource is { } resource
+        ? AnalyzeOpenApiCoverage.Classify(actor, organization, resource) : null;
+    public LifecycleReadHistory? Lifecycle { get; }
     public bool? ExpectedAllowed => Read?.ExpectedAllowed ?? Write?.ExpectedAllowed ?? Delete?.ExpectedAllowed;
     public WriteEvidenceIssue? EvidenceIssue => Write?.Issue ?? Delete?.Issue;
     public bool? HasUnresolvedCleanup { get; }
@@ -63,19 +73,24 @@ public sealed record AssessmentCount(AssessmentOperation Operation, AssessmentSo
 
 public sealed class UnifiedDetectionReport
 {
-    internal UnifiedDetectionReport(string id, ImmutableArray<UnifiedAssessment> assessments)
+    internal UnifiedDetectionReport(string id, ImmutableArray<UnifiedAssessment> assessments, UnifiedReportSections? sections = null)
     {
         Id = id;
         Assessments = assessments;
+        Sections = sections;
         Counts = assessments.GroupBy(item => (item.Operation, item.Source, item.Finding.Verdict))
             .OrderBy(group => group.Key.Operation).ThenBy(group => group.Key.Source).ThenBy(group => group.Key.Verdict)
             .Select(group => new AssessmentCount(group.Key.Operation, group.Key.Source, group.Key.Verdict, group.Count()))
             .ToImmutableArray();
+        Coverage = UnifiedReportCoverage.From(assessments, sections?.Verification ?? []);
     }
 
     public string Id { get; }
     public int Total => Assessments.Length;
     public ImmutableArray<UnifiedAssessment> Assessments { get; }
     public ImmutableArray<AssessmentCount> Counts { get; }
-    public string Limitation => "Counts describe assessments by evidence source. Synthetic and recorded classifications do not establish newly discovered live vulnerabilities.";
+    public UnifiedReportCoverage Coverage { get; }
+    public UnifiedReportSections? Sections { get; }
+    public string Consistency => "Validated supplied associations; unavailable metadata remains unset.";
+    public string Limitation => "Counts describe assessments by evidence source. Synthetic and recorded classifications do not establish newly discovered live vulnerabilities. NoViolationObserved does not establish API security.";
 }

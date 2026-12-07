@@ -857,6 +857,20 @@ public class LocalRegressionTests
             "NoViolationObserved", "NoViolationObserved"
         }));
         Assert.That(report.GetProperty("Limitation").GetString(), Does.Contain("Synthetic"));
+        var coverage = report.GetProperty("Coverage");
+        Assert.That(coverage.GetProperty("SubmittedAssessments").GetInt32(), Is.EqualTo(10));
+        Assert.That(coverage.GetProperty("ExecutedAssessments").GetInt32(), Is.EqualTo(2));
+        Assert.That(coverage.GetProperty("SufficientEvidenceAssessments").GetInt32(), Is.EqualTo(8));
+        Assert.That(coverage.GetProperty("UniqueFindings").GetInt32(), Is.Zero);
+        Assert.That(report.GetProperty("Sections").ValueKind, Is.EqualTo(JsonValueKind.Null));
+        foreach (var lifecycleAssessment in assessments.Skip(8))
+        {
+            var lifecycle = lifecycleAssessment.GetProperty("Lifecycle");
+            Assert.That(lifecycle.GetProperty("ExecutionId").GetGuid(), Is.EqualTo(lifecycleAssessment.GetProperty("ExecutionId").GetGuid()));
+            Assert.That(lifecycle.GetProperty("HasUnresolvedCleanup").GetBoolean(), Is.False);
+            Assert.That(lifecycle.GetProperty("Relationships").GetArrayLength(), Is.GreaterThan(0));
+        }
+        Assert.That(combined.RootElement.GetRawText(), Does.Not.Contain("LastConfirmedState").And.Not.Contain("CredentialReference"));
         Assert.That(Directory.EnumerateFileSystemEntries(workspace.FullName), Is.Empty);
     }
 

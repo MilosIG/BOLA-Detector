@@ -14,7 +14,16 @@ public sealed class RunUnifiedDetectionAnalysis(EvaluateRecordedWrite writes, Ev
             batch.Select(item => item.Id).Distinct(StringComparer.Ordinal).Count() != batch.Length)
             throw new ArgumentException("A report requires assessments with nonempty, unique identifiers.", nameof(inputs));
 
-        return new(reportId, batch.Select(Evaluate).ToImmutableArray());
+        return Compose(reportId, batch.Select(Evaluate));
+    }
+
+    public static UnifiedDetectionReport Compose(string reportId, IEnumerable<UnifiedAssessment> assessments, UnifiedReportSections? sections = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reportId);
+        ArgumentNullException.ThrowIfNull(assessments);
+        var snapshot = assessments.ToImmutableArray();
+        UnifiedReportSections.Validate(snapshot, sections);
+        return new(reportId, snapshot, sections);
     }
 
     private UnifiedAssessment Evaluate(DetectionAssessmentInput input) => input switch
@@ -22,9 +31,10 @@ public sealed class RunUnifiedDetectionAnalysis(EvaluateRecordedWrite writes, Ev
         ReadAssessmentInput read => IncludeRead(read),
         WriteAssessmentInput { Operation: not null } write => IncludeWrite(write.Id,
             writes.FromSnapshots(write.Operation, write.Before, write.After, write.ProtectedField, write.IntendedValue, write.Synthetic),
-            write.Operation.Rule),
+            write.Operation.Rule, actorOrganizationId: write.Operation.Actor.OrganizationId),
         DeleteAssessmentInput { Operation: not null } delete => IncludeDelete(delete.Id,
-            deletes.FromObservations(delete.Operation, delete.Before, delete.After, delete.Synthetic), delete.Operation.Rule),
+            deletes.FromObservations(delete.Operation, delete.Before, delete.After, delete.Synthetic), delete.Operation.Rule,
+            actorOrganizationId: delete.Operation.Actor.OrganizationId),
         LifecycleWriteAssessmentInput { Lifecycle: not null } write => EvaluateLifecycleWrite(write, write.Lifecycle.HasUnresolvedCleanup),
         LifecycleDeleteAssessmentInput { Lifecycle: not null } delete => EvaluateLifecycleDelete(delete, delete.Lifecycle.HasUnresolvedCleanup),
         _ => throw new ArgumentException("The assessment type or its required input is unsupported.", nameof(input))
@@ -74,7 +84,8 @@ public sealed class RunUnifiedDetectionAnalysis(EvaluateRecordedWrite writes, Ev
         var source = LifecycleSource(input.Origin);
         var assessment = writes.FromLifecycle(input.Lifecycle, input.Resource, input.UpdateOrder,
             input.Owner, input.Organization, input.Rule, input.IntendedValue, input.Isolated);
-        return IncludeWrite(input.Id, assessment, input.Rule, source, unresolvedCleanup);
+        return IncludeWrite(input.Id, assessment, input.Rule, source, unresolvedCleanup, input.Owner.Identity.OrganizationId,
+            unresolvedCleanup.HasValue ? ProjectLifecycle(input.Lifecycle) : null);
     }
 
     private UnifiedAssessment EvaluateLifecycleDelete(LifecycleDeleteAssessmentInput input, bool? unresolvedCleanup)
@@ -83,8 +94,14 @@ public sealed class RunUnifiedDetectionAnalysis(EvaluateRecordedWrite writes, Ev
         var assessment = deletes.FromLifecycle(input.Lifecycle, input.Resource, input.DeleteOrder, input.Owner,
             input.Organization, input.Rule, source == AssessmentSource.AuthorizedHttpLifecycle
                 ? DeleteEvidenceSource.AuthorizedHttpLifecycle : DeleteEvidenceSource.AuthorizedInMemoryLifecycle, input.Isolated);
-        return IncludeDelete(input.Id, assessment, input.Rule, unresolvedCleanup);
+        return IncludeDelete(input.Id, assessment, input.Rule, unresolvedCleanup, input.Owner.Identity.OrganizationId,
+            unresolvedCleanup.HasValue ? ProjectLifecycle(input.Lifecycle) : null);
     }
+
+    private static LifecycleReadHistory ProjectLifecycle(RelatedResourceResult lifecycle) =>
+        new(lifecycle.ExecutionId, lifecycle.Relationships,
+            [.. lifecycle.Resources.Select(resource => new LifecycleReadResource(resource.Definition, resource.Identity,
+                resource.Recovered, resource.Cleanup))], lifecycle.History, lifecycle.Failure, lifecycle.HasUnresolvedCleanup);
 
     private static AssessmentSource LifecycleSource(LifecycleObservationOrigin origin) => origin switch
     {
@@ -94,13 +111,15 @@ public sealed class RunUnifiedDetectionAnalysis(EvaluateRecordedWrite writes, Ev
     };
 
     private static UnifiedAssessment IncludeWrite(string id, RecordedWriteAssessment assessment, AccessRule? rule,
-        AssessmentSource? lifecycleSource = null, bool? unresolvedCleanup = null) =>
+        AssessmentSource? lifecycleSource = null, bool? unresolvedCleanup = null, Guid? actorOrganizationId = null,
+        LifecycleReadHistory? lifecycle = null) =>
         new(id, AssessmentOperation.Write, lifecycleSource ?? (assessment.Source == WriteEvidenceSource.Synthetic
             ? AssessmentSource.Synthetic : AssessmentSource.Recorded), assessment.Finding,
-            executionId: assessment.Scope.ExecutionId, write: assessment, unresolvedCleanup: unresolvedCleanup, recordedRule: rule);
+            executionId: assessment.Scope.ExecutionId, write: assessment, unresolvedCleanup: unresolvedCleanup, recordedRule: rule,
+            actorOrganizationId: actorOrganizationId, lifecycle: lifecycle);
 
     private static UnifiedAssessment IncludeDelete(string id, RecordedDeleteAssessment assessment, AccessRule? rule,
-        bool? unresolvedCleanup = null) =>
+        bool? unresolvedCleanup = null, Guid? actorOrganizationId = null, LifecycleReadHistory? lifecycle = null) =>
         new(id, AssessmentOperation.Delete, assessment.Source switch
         {
             DeleteEvidenceSource.Synthetic => AssessmentSource.Synthetic,
@@ -108,5 +127,6 @@ public sealed class RunUnifiedDetectionAnalysis(EvaluateRecordedWrite writes, Ev
             DeleteEvidenceSource.AuthorizedInMemoryLifecycle => AssessmentSource.AuthorizedInMemoryLifecycle,
             DeleteEvidenceSource.AuthorizedHttpLifecycle => AssessmentSource.AuthorizedHttpLifecycle,
             _ => throw new ArgumentOutOfRangeException(nameof(assessment))
-        }, assessment.Finding, executionId: assessment.Scope.ExecutionId, delete: assessment, unresolvedCleanup: unresolvedCleanup, recordedRule: rule);
+        }, assessment.Finding, executionId: assessment.Scope.ExecutionId, delete: assessment, unresolvedCleanup: unresolvedCleanup,
+            recordedRule: rule, actorOrganizationId: actorOrganizationId, lifecycle: lifecycle);
 }
