@@ -113,6 +113,35 @@ public sealed class RegressionSequenceReductionTests
         Assert.That(result.ReducedExecution, Is.Null);
     }
 
+    [TestCase("reordered")]
+    [TestCase("unrelated")]
+    [TestCase("uninitialized")]
+    public void Validate_WhenTheReducedAssertionTraceIsInvalid_ReportsIncomplete(string fault)
+    {
+        var adapter = new InMemoryDocumentRegressionExecutor();
+        var validator = new ValidateDocumentRegressionSequence(new DelegateExecutor(steps =>
+        {
+            var execution = adapter.Execute(steps);
+            if (steps.Length == Fixture.Length)
+                return execution;
+
+            var observations = fault switch
+            {
+                "reordered" => execution.Observations.Reverse().ToImmutableArray(),
+                "unrelated" => execution.Observations.Add(new("not-a-required-assertion", RegressionDocumentState.Created)),
+                _ => default
+            };
+            return execution with { Observations = observations };
+        }));
+
+        var result = validator.Validate(Fixture);
+
+        Assert.That(result.Assessment, Is.EqualTo(RegressionFunctionalAssessment.Incomplete));
+        Assert.That(result.Diagnostics, Has.Some.Contains("Reduced assertion observations"));
+        Assert.That(result.Assertions.Select(assertion => assertion.OriginalOutcome), Is.All.EqualTo(RegressionAssertionOutcome.Passed));
+        Assert.That(result.Assertions.Select(assertion => assertion.ReducedOutcome), Is.All.EqualTo(RegressionAssertionOutcome.Unavailable));
+    }
+
     [Test]
     public void Execute_WhenAnOperationFails_CleansUpIndependentlyAndPreservesFailure()
     {

@@ -57,12 +57,13 @@ public sealed class ValidateDocumentRegressionSequence(IDocumentRegressionExecut
         ImmutableArray<DocumentRegressionStep> reduced = [.. original.Where(step => retainedIds.Contains(step.Id))];
         var originalExecution = executor.Execute(original);
         var reducedExecution = executor.Execute(reduced);
-        var assertions = original.Where(step => requiredIds.Contains(step.Id))
-            .Select(step => CompareAssertion(step, originalExecution, reducedExecution)).ToImmutableArray();
 
         var diagnostics = ImmutableArray.CreateBuilder<string>();
-        CheckExecution("Original", originalExecution);
-        CheckExecution("Reduced", reducedExecution);
+        var originalTraceValid = CheckExecution("Original", originalExecution);
+        var reducedTraceValid = CheckExecution("Reduced", reducedExecution);
+        var assertions = original.Where(step => requiredIds.Contains(step.Id))
+            .Select(step => CompareAssertion(step,
+                originalTraceValid ? originalExecution : null, reducedTraceValid ? reducedExecution : null)).ToImmutableArray();
         foreach (var assertion in assertions)
         {
             if (assertion.OriginalOutcome != RegressionAssertionOutcome.Passed ||
@@ -80,13 +81,28 @@ public sealed class ValidateDocumentRegressionSequence(IDocumentRegressionExecut
 
         return new(original, reduced, reduction, originalExecution, reducedExecution, assertions, assessment, diagnostics.ToImmutable());
 
-        void CheckExecution(string name, RegressionSequenceExecution execution)
+        bool CheckExecution(string name, RegressionSequenceExecution execution)
         {
             if (execution.Error is { } executionError)
                 diagnostics.Add($"{name} execution failed. {executionError}");
             if (!CleanupSucceeded(execution.Cleanup))
                 diagnostics.Add($"{name} cleanup returned {execution.Cleanup}.");
+            if (ObservationsMatchAssertionOrder(execution.Observations, comparison.RequiredAssertionIds))
+                return true;
+
+            diagnostics.Add($"{name} assertion observations are unavailable or do not match the declared assertion order.");
+            return false;
         }
+    }
+
+    private static bool ObservationsMatchAssertionOrder(ImmutableArray<RegressionAssertionObservation> observations,
+        ImmutableArray<string> requiredIds)
+    {
+        if (observations.IsDefault || observations.Any(observation => observation is null))
+            return false;
+
+        var observedIds = observations.Select(observation => observation.StepId).ToHashSet(StringComparer.Ordinal);
+        return requiredIds.Where(observedIds.Contains).SequenceEqual(observations.Select(observation => observation.StepId));
     }
 
     private static bool ExecutionSucceeded(RegressionSequenceExecution execution) =>
@@ -96,7 +112,7 @@ public sealed class ValidateDocumentRegressionSequence(IDocumentRegressionExecut
         cleanup is ResourceCleanupStatus.NotRequired or ResourceCleanupStatus.Completed;
 
     private static RegressionAssertionComparison CompareAssertion(
-        DocumentRegressionStep step, RegressionSequenceExecution original, RegressionSequenceExecution reduced)
+        DocumentRegressionStep step, RegressionSequenceExecution? original, RegressionSequenceExecution? reduced)
     {
         var expected = step.Operation switch
         {
@@ -109,13 +125,16 @@ public sealed class ValidateDocumentRegressionSequence(IDocumentRegressionExecut
         var (reducedState, reducedOutcome) = Assess(reduced);
         return new(step.Id, expected, originalState, originalOutcome, reducedState, reducedOutcome);
 
-        (RegressionDocumentState?, RegressionAssertionOutcome) Assess(RegressionSequenceExecution execution)
+        (RegressionDocumentState?, RegressionAssertionOutcome) Assess(RegressionSequenceExecution? execution)
         {
-            var matches = execution.Observations.Where(observation => observation.StepId == step.Id).Take(2).ToArray();
-            return matches.Length switch
+            if (execution is null)
+                return (null, RegressionAssertionOutcome.Unavailable);
+
+            var observation = execution.Observations.FirstOrDefault(item => item.StepId == step.Id);
+            return observation switch
             {
-                0 => (null, execution.Completed ? RegressionAssertionOutcome.Missing : RegressionAssertionOutcome.Skipped),
-                1 when matches[0].State is { } state && Enum.IsDefined(state) =>
+                null => (null, execution.Completed ? RegressionAssertionOutcome.Missing : RegressionAssertionOutcome.Skipped),
+                { State: { } state } when Enum.IsDefined(state) =>
                     (state, state == expected ? RegressionAssertionOutcome.Passed : RegressionAssertionOutcome.Failed),
                 _ => (null, RegressionAssertionOutcome.Unavailable)
             };
