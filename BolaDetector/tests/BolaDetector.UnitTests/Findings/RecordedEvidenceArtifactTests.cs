@@ -91,6 +91,11 @@ public class RecordedEvidenceArtifactTests
         Assert.That(steps.RemoveAt(0), Has.Length.EqualTo(2));
         Assert.That(artifact.Sequence!.Steps, Has.Length.EqualTo(3));
         Assert.That(builder.Execute(assessment, lifecycle with { ExecutionId = Guid.Empty }).Diagnostics.Single().Code, Is.EqualTo("RA_SCOPE"));
+        var cleanupAsOperationEvidence = lifecycle with
+        {
+            History = lifecycle.History.SetItem(2, lifecycle.History[2] with { Operation = "CleanupVerifyAbsent" })
+        };
+        Assert.That(builder.Execute(assessment, cleanupAsOperationEvidence).Diagnostics.Select(item => item.Code), Does.Contain("RA_WINDOW"));
         Assert.That(validator.Execute(artifact with { Sequence = sequence with { Steps = [steps[1], steps[0], steps[2]] } })
             .Diagnostics.Select(item => item.Code), Does.Contain("RA_STEP_ORDER"));
         var invalidStep = steps[0] with { Dependencies = ["step-1", "step-2", "missing"] };

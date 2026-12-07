@@ -152,6 +152,26 @@ public sealed class ValidateRecordedEvidenceArtifact
                 artifact.Evidence is ArtifactDeleteEvidence { Issue: WriteEvidenceIssue.ObservationOrder, Comparison: RecordedDeleteEvidence.Unavailable }))))
             errors.Add(new("RA_SCOPE", "sequence.steps", "The sequence must contain the assessed operation in the recorded scope."));
 
+        // Complete comparisons with a supplied lifecycle must refer to the operation's observations.
+        // Incomplete historical artifacts can still record cleanup separately from a failed Delete.
+        var windowMatches = artifact.Evidence switch
+        {
+            ArtifactWriteEvidence { Issue: WriteEvidenceIssue.None } write =>
+                MatchesObservation(write.BeforeOrder, ArtifactStepCategory.Observe, ResourceAvailability.Present) &&
+                MatchesObservation(write.AfterOrder, ArtifactStepCategory.Observe, ResourceAvailability.Present),
+            ArtifactDeleteEvidence { Issue: WriteEvidenceIssue.None } delete =>
+                MatchesObservation(delete.BeforeOrder, ArtifactStepCategory.Observe, ResourceAvailability.Present) &&
+                MatchesObservation(delete.AfterOrder, ArtifactStepCategory.VerifyAbsent,
+                    delete.ResultingState == DeleteResultingState.VerifiedAbsent ? ResourceAvailability.Absent : ResourceAvailability.Present),
+            _ => true
+        };
+        if (!windowMatches)
+            errors.Add(new("RA_WINDOW", "sequence.steps", "The before and after steps must match the recorded operation window."));
+
+        bool MatchesObservation(int? order, ArtifactStepCategory expectedCategory, ResourceAvailability availability) =>
+            sequence.Steps.Any(step => step.Order == order && step.LogicalResource == artifact.LogicalResource &&
+                step.Category == expectedCategory && step.Availability == availability);
+
         bool Reaches(string start, string target)
         {
             var pending = new Stack<string>();

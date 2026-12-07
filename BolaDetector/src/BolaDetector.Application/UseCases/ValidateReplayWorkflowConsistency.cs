@@ -22,6 +22,7 @@ public sealed class ValidateReplayWorkflowConsistency
             context.Id != final.Id || context.Version != final.Version || context.AssessmentId != final.AssessmentId ||
             context.OriginalVerdict != final.OriginalVerdict || context.Operation != final.Operation || context.Source != final.Source ||
             context.ExpectedAllowed != final.ExpectedAllowed || context.ExecutionId != final.ExecutionId || context.ScenarioId != final.ScenarioId ||
+            context.LogicalResource != final.LogicalResource || context.ResourceType != final.ResourceType || context.Rule != final.Rule ||
             context.UnresolvedCleanup != final.UnresolvedCleanup || context.Sequence != final.Sequence ||
             !context.Limitations.SequenceEqual(final.Limitations))
             diagnostics.Add(new("RW_CONTEXT", "reanalysis", "The reanalysis context differs from the validated artifact."));

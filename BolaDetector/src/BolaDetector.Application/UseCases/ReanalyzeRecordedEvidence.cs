@@ -28,7 +28,12 @@ public sealed class ReanalyzeRecordedEvidence(ValidateRecordedEvidenceArtifact v
         var artifact = validation.Artifact!;
         var context = new ReanalysisArtifactContext(artifact.Version, artifact.Id, artifact.AssessmentId, artifact.Operation,
             artifact.Source, artifact.OriginalVerdict, artifact.ExpectedAllowed, artifact.ExecutionId, artifact.ScenarioId,
-            artifact.Sequence, artifact.UnresolvedCleanup, artifact.Limitations);
+            artifact.Sequence, artifact.UnresolvedCleanup, artifact.Limitations)
+        {
+            LogicalResource = artifact.LogicalResource,
+            ResourceType = artifact.ResourceType,
+            Rule = artifact.Rule
+        };
 
         switch (artifact.Evidence)
         {

@@ -35,8 +35,31 @@ public sealed class RunUnifiedDetectionAnalysis(EvaluateRecordedWrite writes, Ev
         if (input.Result is not { Method: "GET" } result ||
             input.Source is not (AssessmentSource.ReadExecution or AssessmentSource.Recorded or AssessmentSource.Synthetic))
             throw new ArgumentException("Read reporting requires a GET result with compatible provenance.", nameof(input));
+
+        var trace = result.ExecutionTrace;
+        if (trace is not null)
+        {
+            if (input.Source == AssessmentSource.Synthetic || trace.ExecutionId == Guid.Empty || trace.ScenarioId == Guid.Empty ||
+                (input.ExecutionId.HasValue && input.ExecutionId != trace.ExecutionId) ||
+                (input.ScenarioId.HasValue && input.ScenarioId != trace.ScenarioId) ||
+                (trace.Operation is { } operation && operation.Method != result.Method) ||
+                (trace.Actor is { } actor && actor.Name != result.TestUser) ||
+                (trace.Resource is { } resource && (resource.Id != result.ResourceId ||
+                    (trace.Owner is { } owner && (owner.Id != resource.OwnerId || owner.OrganizationId != resource.OrganizationId)) ||
+                    (trace.Rule is { } rule && (rule.ResourceType != resource.ResourceType || rule.Action != "read")))) ||
+                (trace.Finding is { } finding && (finding.Id == Guid.Empty || finding.ExecutionId != trace.ExecutionId ||
+                    finding.Verdict != result.Verdict || result.ExpectedAllowed ||
+                    finding.Verdict is not (FindingVerdict.ConfirmedViolation or FindingVerdict.PotentialViolation))) ||
+                (trace.Evidence is { } traced && result.PreparedEvidence is { } prepared && traced != prepared))
+                throw new ArgumentException("The Read execution trace conflicts with the supplied assessment.", nameof(input));
+
+            if (result.PreparedEvidence is null && trace.Evidence is { } evidence)
+                result = result.WithReadEvidence(evidence);
+        }
+
         return new(input.Id, AssessmentOperation.Read, input.Source, new(result.Verdict, result.Explanation, result.Evidence),
-            input.ScenarioId, input.ExecutionId, read: result);
+            input.ScenarioId ?? trace?.ScenarioId, input.ExecutionId ?? trace?.ExecutionId, read: result,
+            recordedRule: trace?.Resource is null ? null : trace.Rule);
     }
 
     internal UnifiedAssessment EvaluateLiveMutation(DetectionAssessmentInput input) => input switch

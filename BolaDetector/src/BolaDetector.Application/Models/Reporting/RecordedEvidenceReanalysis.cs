@@ -11,6 +11,9 @@ public sealed record ReanalysisArtifactContext(int Version, string Id, string As
     ArtifactSequence? Sequence, bool? UnresolvedCleanup, ImmutableArray<ArtifactLimitation> Limitations)
 {
     public bool HasSequence => Sequence is not null;
+    public string? LogicalResource { get; init; }
+    public string? ResourceType { get; init; }
+    public AccessRule? Rule { get; init; }
 }
 
 public sealed record RecordedEvidenceReanalysis(ReanalysisOutcome Outcome, ReanalysisArtifactContext? Artifact,

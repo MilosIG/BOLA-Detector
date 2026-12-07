@@ -47,7 +47,8 @@ public sealed class BuildRecordedEvidenceArtifact(ValidateRecordedEvidenceArtifa
 
         var scope = assessment.Scope;
         var artifact = new RecordedEvidenceArtifact(version, "", assessment.Id, assessment.Operation, assessment.Source,
-            assessment.Finding.Verdict, assessment.ExecutionId, assessment.ScenarioId, scope?.LogicalResource, scope?.Resource.ResourceType,
+            assessment.Finding.Verdict, assessment.ExecutionId, assessment.ScenarioId, scope?.LogicalResource,
+            scope?.Resource.ResourceType ?? assessment.Read?.ExecutionTrace?.Resource?.ResourceType,
             assessment.RecordedRule, assessment.ExpectedAllowed, evidence, sequence, assessment.HasUnresolvedCleanup, []);
         artifact = artifact with { Limitations = ValidateRecordedEvidenceArtifact.GetLimitations(artifact) };
         return new(artifact with { Id = ValidateRecordedEvidenceArtifact.ComputeIdentity(artifact) }, []);
