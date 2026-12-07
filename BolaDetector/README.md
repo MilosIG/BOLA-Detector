@@ -436,6 +436,10 @@ Opcija `--compare-captures` poredi dva nezavisno prikupljena snimka offline. [Po
 
 Generator izlaže provjereni graf zavisnosti za logičke korake, resurse, autorizaciju, dokaze i čišćenje. Graf koristi postojeće deklaracije zavisnosti i nudi deterministički topološki redoslijed za pregled. Izvršavanje zadržava deklarisani redoslijed koraka i postojeće čišćenje. [Izvještaj faze 9.1](docs/implementation-v9-1-sequence-dependency-modeling.md)
 
+### Redukcija sintetičke regresione sekvence
+
+Komanda `--regression-sequence-reduction-demo` prikazuje strukturno poređenje. Opcija `--validate-execution` dodatno pokreće obje sekvence u zasebnim memorijskim skladištima i poredi tri funkcionalne provjere. [Upotreba i rezultati faze 9.5](docs/implementation-v9-5-regression-sequence-integration-and-validation.md)
+
 ### Očuvanje dokaza pri izmjeni sekvence
 
 Offline procjena provjerava da li kandidat čuva referencu na nalaz, autorizacijski kontekst, potrebne korake, zavisnosti i obaveze čišćenja. Semantičku procjenu zasniva na dostupnim koreliranim opažanjima. [Izvještaj faze 9.2](docs/implementation-v9-2-evidence-preservation-criteria.md)

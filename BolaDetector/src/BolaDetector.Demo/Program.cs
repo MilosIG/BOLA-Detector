@@ -11,7 +11,7 @@ Console.CancelKeyPress += (_, e) => { e.Cancel = true; cancellation.Cancel(); };
 try
 {
     if (args.FirstOrDefault() == "--regression-sequence-reduction-demo")
-        return RegressionSequenceReductionDemo.Run(Console.Out);
+        return RegressionSequenceReductionDemo.Run(Console.Out, args.Skip(1).Contains("--validate-execution", StringComparer.Ordinal));
 
     if (args.FirstOrDefault() == "--inspect-openapi")
         return await OpenApiInspectionDemo.RunAsync(args.Skip(1).ToArray(), cancellation.Token);

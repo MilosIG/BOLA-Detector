@@ -18,6 +18,29 @@ public class LocalRegressionTests
     [TearDown]
     public void RemoveTemporaryWorkspace() => workspace.Delete(recursive: true);
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Demo_WhenRegressionReductionIsSelected_ExecutesAssertionsOnlyOnRequest(bool validate)
+    {
+        string[] args = validate
+            ? ["--regression-sequence-reduction-demo", "--validate-execution"]
+            : ["--regression-sequence-reduction-demo"];
+        await using var demo = await TestProcess.StartAsync("src", "BolaDetector.Demo", workspace.FullName, args);
+
+        Assert.That(await demo.WaitForExitAsync(), Is.Zero, demo.Diagnostics);
+        Assert.That(demo.StandardError, Is.Empty, demo.Diagnostics);
+        Assert.That(demo.StandardOutput, Does.Contain("Original steps: 8").And.Contain("Reduced steps: 6")
+            .And.Contain("Assertion retention: 100%").And.Contain("Candidate evaluations: 2/100"));
+        if (validate)
+            Assert.That(demo.StandardOutput, Does.Contain("Original executed assertions: 3")
+                .And.Contain("Reduced executed assertions: 3").And.Contain("original Passed (Absent), reduced Passed (Absent)")
+                .And.Contain("Original cleanup: NotRequired").And.Contain("Reduced cleanup: NotRequired")
+                .And.Contain("Functional equivalence: Equivalent"));
+        else
+            Assert.That(demo.StandardOutput, Does.Contain("This command executes zero assertions.")
+                .And.Not.Contain("Functional equivalence:"));
+    }
+
     [Test]
     public async Task Demo_WhenOpenApiInspectionIsSelected_ReportsResultsWithoutContactingTheServer()
     {

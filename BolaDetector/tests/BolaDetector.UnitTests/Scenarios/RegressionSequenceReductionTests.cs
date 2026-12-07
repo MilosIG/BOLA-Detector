@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using BolaDetector.Application;
+using BolaDetector.Infrastructure;
 using NUnit.Framework;
 using static BolaDetector.Application.DocumentRegressionOperation;
 
@@ -18,6 +19,120 @@ public sealed class RegressionSequenceReductionTests
         new("delete", Delete, ["verify-update"]),
         new("verify-absence", VerifyAbsent, ["delete"])
     ];
+
+    [Test]
+    public void Validate_WithInMemoryExecutor_UsesIndependentDocumentIdentitiesAndEquivalentStates()
+    {
+        var validator = new ValidateDocumentRegressionSequence(new InMemoryDocumentRegressionExecutor());
+        var result = validator.Validate(Fixture);
+        var repeated = validator.Validate(Fixture);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Assessment, Is.EqualTo(RegressionFunctionalAssessment.Equivalent));
+            Assert.That(result.Reduction.RemainingStepCount, Is.EqualTo(6));
+            Assert.That(result.OriginalExecution!.DocumentId, Is.Not.Null);
+            Assert.That(result.ReducedExecution!.DocumentId, Is.Not.Null.And.Not.EqualTo(result.OriginalExecution.DocumentId));
+            Assert.That(result.Assertions.Select(assertion => assertion.OriginalState), Is.EqualTo(new[]
+                { RegressionDocumentState.Created, RegressionDocumentState.Updated, RegressionDocumentState.Absent }));
+            Assert.That(result.Assertions.All(assertion => assertion.OriginalOutcome == RegressionAssertionOutcome.Passed &&
+                assertion.ReducedOutcome == RegressionAssertionOutcome.Passed), Is.True);
+            Assert.That(result.Assertions, Is.EqualTo(repeated.Assertions));
+            Assert.That(result.OriginalExecution.Cleanup, Is.EqualTo(ResourceCleanupStatus.NotRequired));
+            Assert.That(result.ReducedExecution.Cleanup, Is.EqualTo(ResourceCleanupStatus.NotRequired));
+        });
+    }
+
+    [TestCase(false, RegressionFunctionalAssessment.Different)]
+    [TestCase(true, RegressionFunctionalAssessment.Incomplete)]
+    public void Validate_WhenObservedStateFailsAnAssertion_RequiresPassingEvidence(
+        bool failBoth, RegressionFunctionalAssessment assessment)
+    {
+        var adapter = new InMemoryDocumentRegressionExecutor();
+        var executor = new DelegateExecutor(steps =>
+        {
+            var execution = adapter.Execute(steps);
+            return failBoth || steps.Length < Fixture.Length
+                ? execution with { Observations = execution.Observations.SetItem(1, new("verify-update", RegressionDocumentState.Created)) }
+                : execution;
+        });
+        var result = new ValidateDocumentRegressionSequence(executor).Validate(Fixture);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Reduction.DependencyValidation.IsValid, Is.True);
+            Assert.That(result.Reduction.TerminationReason, Is.EqualTo(RegressionReductionTermination.Reduced));
+            Assert.That(result.Assertions[1].ReducedOutcome, Is.EqualTo(RegressionAssertionOutcome.Failed));
+            Assert.That(result.Assessment, Is.EqualTo(assessment));
+        });
+    }
+
+    [TestCase(null, RegressionAssertionOutcome.Missing)]
+    [TestCase("Operation failed", RegressionAssertionOutcome.Skipped)]
+    public void Validate_WhenAssertionWasNeverObserved_DistinguishesMissingAndSkipped(
+        string? error, RegressionAssertionOutcome expected)
+    {
+        var adapter = new InMemoryDocumentRegressionExecutor();
+        var result = new ValidateDocumentRegressionSequence(new DelegateExecutor(steps =>
+        {
+            var execution = adapter.Execute(steps);
+            return execution with { Observations = execution.Observations.RemoveAt(2), Error = error };
+        })).Validate(Fixture);
+
+        Assert.That(result.Assertions[2].ReducedOutcome, Is.EqualTo(expected));
+        Assert.That(result.Assessment, Is.EqualTo(RegressionFunctionalAssessment.Incomplete));
+    }
+
+    [Test]
+    public void Validate_WhenStateIsUnavailableOrCleanupFails_ReportsIncompleteVerification()
+    {
+        var adapter = new InMemoryDocumentRegressionExecutor();
+        var result = new ValidateDocumentRegressionSequence(new DelegateExecutor(steps =>
+        {
+            var execution = adapter.Execute(steps);
+            return steps.Length == Fixture.Length
+                ? execution with { Observations = execution.Observations.SetItem(0, new("verify", null)) }
+                : execution with { Cleanup = ResourceCleanupStatus.Failed };
+        })).Validate(Fixture);
+
+        Assert.That(result.Assessment, Is.EqualTo(RegressionFunctionalAssessment.Incomplete));
+        Assert.That(result.Assertions[0].OriginalOutcome, Is.EqualTo(RegressionAssertionOutcome.Unavailable));
+        Assert.That(result.Diagnostics, Has.Some.Contains("Reduced cleanup"));
+    }
+
+    [Test]
+    public void Validate_WhenDependencyIsInvalid_SkipsBothExecutions()
+    {
+        var invalid = Fixture.SetItem(1, Fixture[1] with { DependsOn = ["unknown"] });
+        var executor = new DelegateExecutor(_ => throw new AssertionException("Invalid sequence must not run."));
+        var result = new ValidateDocumentRegressionSequence(executor).Validate(invalid);
+
+        Assert.That(result.Assessment, Is.EqualTo(RegressionFunctionalAssessment.InvalidInput));
+        Assert.That(result.Reduction.DependencyValidation.IsValid, Is.False);
+        Assert.That(result.OriginalExecution, Is.Null);
+        Assert.That(result.ReducedExecution, Is.Null);
+    }
+
+    [Test]
+    public void Execute_WhenAnOperationFails_CleansUpIndependentlyAndPreservesFailure()
+    {
+        var steps = Fixture.Take(2).Append(new("create-again", Create, [])).ToImmutableArray();
+        var execution = new InMemoryDocumentRegressionExecutor().Execute(steps);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(execution.Completed, Is.False);
+            Assert.That(execution.Error, Does.Contain("Create"));
+            Assert.That(execution.Cleanup, Is.EqualTo(ResourceCleanupStatus.Completed));
+            Assert.That(execution.Observations.Select(observation => observation.StepId), Is.EqualTo(new[] { "verify" }));
+        });
+    }
+
+    private sealed class DelegateExecutor(Func<ImmutableArray<DocumentRegressionStep>, RegressionSequenceExecution> execute)
+        : IDocumentRegressionExecutor
+    {
+        public RegressionSequenceExecution Execute(ImmutableArray<DocumentRegressionStep> steps) => execute(steps);
+    }
 
     [Test]
     public void Reduce_RemovesObservationsAndPreservesAssertionsAndCleanupOrder()
