@@ -5,6 +5,10 @@ namespace BolaDetector.Application;
 
 public enum AuthorizationEvidenceSource { LogicalPlan, OwnerRuntime, ControlledIntegrationTest, Synthetic, Recorded, ConfiguredRuntime }
 public enum AuthorizationVerificationOutcome { Unexecuted, Unsupported, Authorized, Enforced, Limited, PotentialViolation, ConfirmedViolation }
+public enum StateChangeEvidenceCoverage
+{
+    CompleteAuthorizedRuntime, CompleteRecorded, Synthetic, Incomplete, Inconsistent, Unexecuted, Unsupported
+}
 
 public sealed record AuthorizationVerification(string CaseId, string OperationKey, string ResourceType, AccessRule Rule,
     AuthorizationContext Context, bool ExpectedAllowed, AuthorizationEvidenceSource Source, AuthorizationVerificationOutcome Outcome,
@@ -20,6 +24,9 @@ public sealed record AuthorizationVerification(string CaseId, string OperationKe
     public RecordedWriteAssessment? Write { get; init; }
     public RecordedDeleteAssessment? Delete { get; init; }
     public RuntimeMutationOrders? MutationOrders { get; init; }
+    public RuntimeMutationObservations? MutationObservations { get; init; }
+    public ResourceCleanupStatus? Cleanup { get; init; }
+    public StateChangeEvidenceCoverage? StateChangeCoverage { get; init; }
     public CapturedReadProvenance? Capture { get; init; }
     internal PreparedCaptureComparison? PreparedCapture { get; init; }
 }
@@ -40,6 +47,14 @@ public sealed record PreparedStateChangeVerification(string AssessmentId, Author
 {
     public TraceEvidenceStatus EvidenceStatus => Assessment.EvidenceIssue == WriteEvidenceIssue.None
         ? TraceEvidenceStatus.Complete : TraceEvidenceStatus.Incomplete;
+
+    public StateChangeEvidenceCoverage Coverage => Assessment.EvidenceIssue switch
+    {
+        WriteEvidenceIssue.ContextMismatch or WriteEvidenceIssue.ObservationOrder => StateChangeEvidenceCoverage.Inconsistent,
+        WriteEvidenceIssue.None when Source == AuthorizationEvidenceSource.Synthetic => StateChangeEvidenceCoverage.Synthetic,
+        WriteEvidenceIssue.None => StateChangeEvidenceCoverage.CompleteRecorded,
+        _ => StateChangeEvidenceCoverage.Incomplete
+    };
 }
 
 // Transient input supplied by a project-owned fixture. This use case never dispatches a request.
@@ -154,6 +169,14 @@ public sealed class VerifyControlledAuthorization(IAuthorizationOracle oracle, I
             var outcome = verdict.HasValue && status == TraceEvidenceStatus.Complete
                 ? Outcome(planned.ExpectedAllowed, verdict.Value)
                 : observed || occurred ? AuthorizationVerificationOutcome.Limited : AuthorizationVerificationOutcome.Unexecuted;
+            var mutation = definition.Operation is AssessmentOperation.Write or AssessmentOperation.Delete;
+            var coverage = mutation && !RuntimeAttachmentEvidence.Supports(definition, RelatedResourceType.Attachment)
+                ? StateChangeEvidenceCoverage.Unsupported
+                : status == TraceEvidenceStatus.Complete ? StateChangeEvidenceCoverage.CompleteAuthorizedRuntime
+                : observed && trace!.Diagnostics.Any(diagnostic => diagnostic.Code is not ("FT_CLEANUP" or "FT_CLEANUP_ORDER") &&
+                    (diagnostic.StepId is null || diagnostic.StepId == definition.Id)) ? StateChangeEvidenceCoverage.Inconsistent
+                : outcome == AuthorizationVerificationOutcome.Unexecuted ? StateChangeEvidenceCoverage.Unexecuted
+                : StateChangeEvidenceCoverage.Incomplete;
             results.Add(new(profile?.Case.Id ?? planned.StepId, definition.OperationKey, planned.Rule.ResourceType, planned.Rule,
                 planned.Context, planned.ExpectedAllowed, observed ? AuthorizationEvidenceSource.OwnerRuntime : AuthorizationEvidenceSource.LogicalPlan,
                 outcome, matched ? trace!.ExecutionId : null, matched ? item!.OccurrenceId : null,
@@ -167,7 +190,11 @@ public sealed class VerifyControlledAuthorization(IAuthorizationOracle oracle, I
                 StepId = planned.StepId,
                 Write = accepted?.Assessment.Write,
                 Delete = accepted?.Assessment.Delete,
-                MutationOrders = accepted?.MutationOrders
+                MutationOrders = accepted?.MutationOrders,
+                MutationObservations = accepted?.MutationObservations,
+                Cleanup = mutation && sameDefinition && item?.Resource is { } binding && binding.ExecutionId == trace?.ExecutionId
+                    ? item.Cleanup : null,
+                StateChangeCoverage = mutation ? coverage : null
             });
         }
         foreach (var item in generation.LogicalOnlyCases)

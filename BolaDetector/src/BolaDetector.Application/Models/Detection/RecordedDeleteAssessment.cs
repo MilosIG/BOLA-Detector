@@ -18,7 +18,7 @@ public sealed record RecordedDeleteAssessment(DeleteEvidenceSource Source, Write
     bool BeforeAvailable, bool AfterAvailable, bool BaselineVerified, DeleteResultingState ResultingState,
     WriteEvidenceIssue Issue, RecordedDeleteEvidence StateEvidence, FindingAnalysis Finding)
 {
-    internal int? BeforeOrder { get; init; }
-    internal int? AfterOrder { get; init; }
+    public int? BeforeOrder { get; internal init; }
+    public int? AfterOrder { get; internal init; }
     internal bool? Isolated { get; init; }
 }

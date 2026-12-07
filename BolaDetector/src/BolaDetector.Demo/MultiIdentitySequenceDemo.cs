@@ -188,6 +188,10 @@ internal static class MultiIdentitySequenceDemo
                 Execution = execution,
                 Trace = trace,
                 Verification = cases,
+                StateChangeCoverage = stateChanges ? cases.Where(item => item.StateChangeCoverage.HasValue)
+                    .GroupBy(item => new { item.OperationType, item.Source, item.StateChangeCoverage })
+                    .Select(group => new { group.Key.OperationType, group.Key.Source, Coverage = group.Key.StateChangeCoverage, Count = group.Count() })
+                    .ToArray() : null,
                 VerdictCounts = cases.Where(item => item.Verdict.HasValue).GroupBy(item => item.Verdict)
                     .Select(group => new { Verdict = group.Key, Count = group.Count() }),
                 Limitations = new[] { stateChanges

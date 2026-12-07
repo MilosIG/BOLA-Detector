@@ -165,7 +165,8 @@ public sealed class TraceFindingEvidence
 
         if (definition.Operation == AssessmentOperation.Read)
             return evidence.OperationProvenance == "OpenApi" && assessment.Source == AssessmentSource.ReadExecution &&
-                evidence.MutationOrders is null && step.Binding is { } selected && selected.Provenance == binding &&
+                evidence.MutationOrders is null && evidence.MutationObservations is null &&
+                step.Binding is { } selected && selected.Provenance == binding &&
                 selected.Selection.Case.OperationKey == definition.OperationKey && selected.Selection.Case.Rule == evidence.Rule &&
                 selected.Selection.Case.ExpectedAllowed == step.ExpectedAllowed && selected.Resource.OwnerId == owner.Id &&
                 selected.Resource.OrganizationId == owner.OrganizationId && assessment.Read is { } read &&
@@ -179,7 +180,7 @@ public sealed class TraceFindingEvidence
             scope.ParentId != binding.Parent?.Id.ToString("N") || assessment.ActorId != step.Actor?.Id ||
             evidence.Rule.ResourceType != scope.Resource.ResourceType ||
             evidence.Rule.Action != (definition.Operation == AssessmentOperation.Write ? "write" : "delete") ||
-            evidence.MutationOrders is not { } orders ||
+            evidence.MutationOrders is not { } orders || evidence.MutationObservations is not { } observations ||
             RecordedObservationValidation.Ordered(orders.Before, orders.Operation, orders.After) != WriteEvidenceIssue.None ||
             orders.Before <= binding.ObservationOrder || orders.After > lifecycle.Events.Length ||
             (assessment.Write?.BeforeOrder ?? assessment.Delete?.BeforeOrder) != orders.Before ||
@@ -189,7 +190,11 @@ public sealed class TraceFindingEvidence
             return false;
 
         var deleting = definition.Operation == AssessmentOperation.Delete;
-        return MatchesEvent(lifecycle.Events, orders.Before, definition.Resource, "Observe") &&
+        return observations.Before == lifecycle.Events[orders.Before - 1] &&
+            observations.Operation == lifecycle.Events[orders.Operation - 1] &&
+            observations.After == lifecycle.Events[orders.After - 1] &&
+            observations.Operation.Outcome == (assessment.Write?.LifecycleOutcome ?? assessment.Delete?.LifecycleOutcome) &&
+            MatchesEvent(lifecycle.Events, orders.Before, definition.Resource, "Observe") &&
             MatchesEvent(lifecycle.Events, orders.Operation, definition.Resource, deleting ? "Delete" : "Update") &&
             MatchesEvent(lifecycle.Events, orders.After, definition.Resource, deleting ? "VerifyAbsent" : "Observe");
     }

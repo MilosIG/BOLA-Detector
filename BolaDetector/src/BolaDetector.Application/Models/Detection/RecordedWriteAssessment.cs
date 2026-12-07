@@ -16,7 +16,7 @@ public sealed record RecordedWriteAssessment(WriteEvidenceSource Source, WriteOb
     bool BeforeAvailable, bool AfterAvailable,
     WriteEvidenceIssue Issue, RecordedWriteEvidence StateEvidence, FindingAnalysis Finding)
 {
-    internal int? BeforeOrder { get; init; }
-    internal int? AfterOrder { get; init; }
+    public int? BeforeOrder { get; internal init; }
+    public int? AfterOrder { get; internal init; }
     internal bool? Isolated { get; init; }
 }

@@ -27,8 +27,12 @@ public sealed record IdentityReadStepResult(int Order, IdentityReadStep Step, Re
 }
 
 public sealed record RuntimeMutationOrders(int Before, int Operation, int After);
+public sealed record RuntimeMutationObservations(RelatedResourceEvent Before, RelatedResourceEvent Operation, RelatedResourceEvent After);
 public sealed record RuntimeSequenceEvidence(LifecycleResourceBinding Resource, AccessRule Rule,
-    string OperationProvenance, UnifiedAssessment Assessment, RuntimeMutationOrders? MutationOrders = null);
+    string OperationProvenance, UnifiedAssessment Assessment, RuntimeMutationOrders? MutationOrders = null)
+{
+    public RuntimeMutationObservations? MutationObservations { get; init; }
+}
 
 public sealed record MultiIdentityReadResult(OpenApiLifecycleReadOutcome Outcome, OpenApiWorkflowResult? Workflow,
     ImmutableArray<ReadSequenceResourceOwner> Owners, ImmutableArray<LifecycleResourceBinding> Bindings, ImmutableArray<IdentityReadStepResult> Steps,

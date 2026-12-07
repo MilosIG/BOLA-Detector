@@ -52,7 +52,11 @@ internal static class RuntimeAttachmentEvidence
         {
             Outcome = verified ? IdentityReadOutcome.Verified : IdentityReadOutcome.Failed,
             Verdict = assessment.Finding.Verdict,
-            RuntimeEvidence = new(provenance, rule, pending.Step.OperationKey, assessment, new(order - 1, order, order + 1)),
+            RuntimeEvidence = new(provenance, rule, pending.Step.OperationKey, assessment, new(order - 1, order, order + 1))
+            {
+                MutationObservations = new(window.Lifecycle.History[order - 2], window.Lifecycle.History[order - 1],
+                    window.Lifecycle.History[order])
+            },
             Diagnostic = verified ? null : window.Diagnostic ?? "MutationEvidenceIncomplete"
         };
     }

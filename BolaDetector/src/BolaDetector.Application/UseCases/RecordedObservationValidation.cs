@@ -13,10 +13,11 @@ internal static class RecordedObservationValidation
     internal static WriteEvidenceIssue Window(WriteObservationScope scope, int operationOrder,
         (WriteObservationScope Scope, int Order)? before, (WriteObservationScope Scope, int Order)? after)
     {
+        if ((before is { } suppliedBefore && suppliedBefore.Scope != scope) ||
+            (after is { } suppliedAfter && suppliedAfter.Scope != scope))
+            return WriteEvidenceIssue.ContextMismatch;
         if (before is not { } initial || after is not { } final)
             return WriteEvidenceIssue.MissingObservation;
-        if (initial.Scope != scope || final.Scope != scope)
-            return WriteEvidenceIssue.ContextMismatch;
         return Ordered(initial.Order, operationOrder, final.Order);
     }
 

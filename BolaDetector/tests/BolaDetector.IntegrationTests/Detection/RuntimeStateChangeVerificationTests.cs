@@ -33,11 +33,23 @@ public partial class MultiIdentityReadSequenceTests
         Assert.That(result.Outcome, Is.EqualTo(OpenApiLifecycleReadOutcome.Incomplete));
         Assert.That(verification.Outcome, Is.EqualTo(AuthorizationVerificationOutcome.Limited));
         Assert.That(verification.Delete!.ResultingState, Is.EqualTo(DeleteResultingState.Present));
+        Assert.That(verification.StateChangeCoverage, Is.EqualTo(StateChangeEvidenceCoverage.CompleteAuthorizedRuntime));
+        Assert.That(verification.Cleanup, Is.EqualTo(ResourceCleanupStatus.Completed));
         var window = verification.MutationOrders!;
         Assert.That(result.Lifecycle!.Events[window.After - 1].Operation, Is.EqualTo("VerifyAbsent"));
         Assert.That(result.Lifecycle.Events.Any(item => item.Resource == verification.LogicalResource &&
             item.Operation == "CleanupVerifyAbsent" && item.Outcome == "Absent" && item.Order > window.After), Is.True);
         Assert.That(result.Lifecycle.HasUnresolvedCleanup, Is.False);
+
+        var after = result.Lifecycle.Events[window.After - 1];
+        var changedOutcome = result with
+        {
+            Lifecycle = result.Lifecycle with { Events = result.Lifecycle.Events.SetItem(window.After - 1, after with { Outcome = "Absent" }) }
+        };
+        var inconsistent = verifier.FromExecution(generated, changedOutcome).Single(item => item.OperationType == AssessmentOperation.Delete);
+        Assert.That(inconsistent.StateChangeCoverage, Is.EqualTo(StateChangeEvidenceCoverage.Inconsistent));
+        Assert.That(inconsistent.Delete, Is.Null);
+        Assert.That(inconsistent.MutationObservations, Is.Null);
 
         var wrongExecution = result with { Lifecycle = result.Lifecycle with { ExecutionId = Guid.NewGuid() } };
         var rejected = verifier.FromExecution(generated, wrongExecution).Single(item => item.OperationType == AssessmentOperation.Delete);
@@ -103,5 +115,30 @@ public partial class MultiIdentityReadSequenceTests
         Assert.That(result.Outcome, Is.EqualTo(wrongResource ? AuthorizationVerificationOutcome.Limited :
             AuthorizationVerificationOutcome.ConfirmedViolation));
         Assert.That(result.Assessment.ExpectedAllowed, Is.False);
+        Assert.That(result.Coverage, Is.EqualTo(wrongResource ? StateChangeEvidenceCoverage.Inconsistent :
+            StateChangeEvidenceCoverage.CompleteRecorded));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void PreparedWrite_RejectsTheAvailableObservationWhenItsPartnerIsMissing(bool wrongExecution)
+    {
+        var oracle = new AuthorizationOracle();
+        using var provider = new ServiceCollection().AddUnifiedDetectionAnalysis().BuildServiceProvider();
+        var verifier = new VerifyControlledAuthorization(oracle, new JsonReadEvidenceVerifier(), new(),
+            provider.GetRequiredService<RunUnifiedDetectionAnalysis>());
+        var organization = Guid.NewGuid();
+        var actor = new TestIdentity(Guid.NewGuid(), organization, "member", "env:BOB_TEST_USER");
+        var scope = new WriteObservationScope(Guid.NewGuid(), "attachment",
+            new("fixture-attachment", actor.Id, organization, "attachment"), "fixture-parent");
+        var operation = new RecordedWriteOperation(scope, actor, new("attachment", "write", true, true), 2, 204, true);
+        var before = wrongExecution
+            ? new ScopedWriteObservation(scope with { ExecutionId = Guid.NewGuid() }, 1, new(scope.Resource.Id, "{}", true))
+            : new ScopedWriteObservation(scope, 1, new("unrelated-resource", "{}", true));
+        var assessment = verifier.FromPrepared(new WriteAssessmentInput("fixture", operation, before, null, "value", "2"));
+
+        Assert.That(assessment.Coverage, Is.EqualTo(StateChangeEvidenceCoverage.Inconsistent));
+        Assert.That(assessment.Assessment.EvidenceIssue, Is.EqualTo(WriteEvidenceIssue.ContextMismatch));
+        Assert.That(assessment.Outcome, Is.EqualTo(AuthorizationVerificationOutcome.Limited));
     }
 }

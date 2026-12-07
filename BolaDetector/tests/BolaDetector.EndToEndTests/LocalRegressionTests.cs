@@ -643,7 +643,13 @@ public class LocalRegressionTests
                 var operation = window.GetProperty("Operation").GetInt32();
                 Assert.That(window.GetProperty("Before").GetInt32(), Is.EqualTo(operation - 1));
                 Assert.That(window.GetProperty("After").GetInt32(), Is.EqualTo(operation + 1));
+                Assert.That(mutation.GetProperty("StateChangeCoverage").GetString(), Is.EqualTo("CompleteAuthorizedRuntime"));
+                Assert.That(mutation.GetProperty("Cleanup").GetString(), Is.EqualTo("Completed"));
+                var observations = mutation.GetProperty("MutationObservations");
+                Assert.That(observations.GetProperty("Operation").GetProperty("Outcome").GetString(), Is.EqualTo("Acknowledged"));
+                Assert.That(observations.GetProperty("After").GetProperty("Order").GetInt32(), Is.EqualTo(operation + 1));
             }
+            Assert.That(parsed.RootElement.GetProperty("StateChangeCoverage").GetArrayLength(), Is.EqualTo(2));
             Assert.That(cases.Skip(4).Select(item => item.GetProperty("Verdict").ValueKind), Is.All.EqualTo(JsonValueKind.Null));
         }
         Assert.That(parsed.RootElement.GetProperty("Trace").GetProperty("Complete").GetBoolean(), Is.True);

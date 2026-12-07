@@ -12,8 +12,9 @@ public sealed class EvaluateRecordedWrite(IAuthorizationOracle authorization, IR
         var afterAvailable = after?.Snapshot is { IsReadable: true, Content: not null };
         var issue = RecordedObservationValidation.Window(scope, operation.Order,
             before is null ? null : (before.Scope, before.Order), after is null ? null : (after.Scope, after.Order));
-        if (before is not null && after is not null &&
-            (before.Snapshot.ResourceId != scope.Resource.Id || after.Snapshot.ResourceId != scope.Resource.Id))
+        if ((before is not null && before.Snapshot.ResourceId != scope.Resource.Id) ||
+            (after is not null && after.Snapshot.ResourceId != scope.Resource.Id) ||
+            (scope.Resource.ResourceType == "attachment" && string.IsNullOrWhiteSpace(scope.ParentId)))
             issue = WriteEvidenceIssue.ContextMismatch;
         var evidence = issue == WriteEvidenceIssue.None && !string.IsNullOrWhiteSpace(protectedField)
             ? preparer.Prepare(scope.Resource.Id, before!.Snapshot, after!.Snapshot, protectedField, intendedValue)
