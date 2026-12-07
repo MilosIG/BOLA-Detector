@@ -18,6 +18,51 @@ public class LocalRegressionTests
     [TearDown]
     public void RemoveTemporaryWorkspace() => workspace.Delete(recursive: true);
 
+    [Test]
+    public async Task Demo_WhenOpenApiFindingIntegrationIsSelected_ReportsOfflineCorrespondence()
+    {
+        var directory = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "BolaDetector.sln")))
+            directory = directory.Parent;
+        var configs = Path.Combine(directory!.FullName, "configs");
+        await using var demo = await TestProcess.StartAsync("src", "BolaDetector.Demo", workspace.FullName,
+            ["--openapi-finding-integration-demo",
+                Path.Combine(configs, "openapi-lifecycle-read.yaml"),
+                Path.Combine(configs, "multi-identity-read-mapping.json"),
+                Path.Combine(configs, "executable-sequence-lifecycle.json")]);
+
+        Assert.That(await demo.WaitForExitAsync(), Is.Zero, demo.Diagnostics);
+        Assert.That(demo.StandardError, Is.Empty, demo.Diagnostics);
+        using var report = JsonDocument.Parse(demo.StandardOutput);
+        var root = report.RootElement;
+        var matching = root.GetProperty("Matching");
+        Assert.That(matching.GetProperty("Correspondence").GetString(), Is.EqualTo("Verified"));
+        Assert.That(matching.GetProperty("Evidence").GetProperty("Source").GetString(), Is.EqualTo("Synthetic"));
+        Assert.That(matching.GetProperty("Evidence").GetProperty("FindingId").ValueKind, Is.EqualTo(JsonValueKind.Null));
+        Assert.That(root.GetProperty("Mismatched").GetProperty("Correspondence").GetString(), Is.EqualTo("Inconsistent"));
+        Assert.That(root.GetProperty("Incomplete").GetProperty("Correspondence").GetString(), Is.EqualTo("IncompleteEvidence"));
+        Assert.That(root.GetProperty("Logical")[0].GetProperty("Correspondence").GetString(), Is.EqualTo("Unexecuted"));
+        Assert.That(demo.StandardOutput, Does.Not.Contain("Synthetic fixture title").And.Not.Contain("env:"));
+
+        var legacyReport = Path.Combine(workspace.FullName, "legacy-report.json");
+        await File.WriteAllTextAsync(legacyReport, """
+            {"CreatedAt":"2026-01-01T00:00:00Z","Results":[
+              {"ScenarioName":"Legacy","TestUser":"alice","ResourceId":"doc","Method":"GET","Path":"/documents/doc",
+               "ExpectedAllowed":true,"Response":{"StatusCode":200,"BodyBytes":12},"Verdict":"NoViolationObserved"}]}
+            """);
+        await using var review = await TestProcess.StartAsync("src", "BolaDetector.Demo", workspace.FullName,
+            ["--openapi-finding-integration-demo",
+                "--configured-report",
+                Path.Combine(configs, "openapi-lifecycle-read.yaml"),
+                Path.Combine(configs, "multi-identity-read-mapping.json"),
+                legacyReport]);
+        Assert.That(await review.WaitForExitAsync(), Is.Zero, review.Diagnostics);
+        using var reviewed = JsonDocument.Parse(review.StandardOutput);
+        var legacy = reviewed.RootElement.GetProperty("Assessments")[0];
+        Assert.That(legacy.GetProperty("Correspondence").GetString(), Is.EqualTo("Missing"));
+        Assert.That(legacy.GetProperty("Evidence").GetProperty("Source").GetString(), Is.EqualTo("Recorded"));
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public async Task Demo_WhenRegressionReductionIsSelected_ExecutesAssertionsOnlyOnRequest(bool validate)

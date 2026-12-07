@@ -3,7 +3,7 @@ using BolaDetector.Domain;
 
 namespace BolaDetector.Application;
 
-public enum AuthorizationEvidenceSource { LogicalPlan, OwnerRuntime, ControlledIntegrationTest, Synthetic, Recorded }
+public enum AuthorizationEvidenceSource { LogicalPlan, OwnerRuntime, ControlledIntegrationTest, Synthetic, Recorded, ConfiguredRuntime }
 public enum AuthorizationVerificationOutcome { Unexecuted, Unsupported, Authorized, Enforced, Limited, PotentialViolation, ConfirmedViolation }
 
 public sealed record AuthorizationVerification(string CaseId, string OperationKey, string ResourceType, AccessRule Rule,

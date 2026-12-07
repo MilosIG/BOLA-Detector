@@ -25,6 +25,9 @@ public class JsonReportTests
             Assert.That(result.GetProperty("Response").GetProperty("StatusCode").GetInt32(), Is.EqualTo(200));
             Assert.That(result.GetProperty("Evidence").GetString(), Is.EqualTo("SHA-256=fixture"));
             Assert.That(result.TryGetProperty("Body", out _), Is.False);
+            var loaded = await JsonDetectionReportReader.ReadAsync(path, default);
+            Assert.That(loaded.Results[0].Verdict, Is.EqualTo(FindingVerdict.ConfirmedViolation));
+            Assert.That(loaded.Results[0].ExecutionTrace, Is.Null);
         }
         finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
     }

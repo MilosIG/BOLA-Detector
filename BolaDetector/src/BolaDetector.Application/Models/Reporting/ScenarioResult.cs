@@ -10,5 +10,7 @@ public record ScenarioResult(string ScenarioName, string TestUser, string Resour
 
     public ReadEvidenceDetails? ReadEvidence => PreparedEvidence?.Details;
 
+    public DetectionExecutionTrace? ExecutionTrace { get; init; }
+
     public ScenarioResult WithReadEvidence(ReadEvidence evidence) => this with { PreparedEvidence = evidence };
 }
