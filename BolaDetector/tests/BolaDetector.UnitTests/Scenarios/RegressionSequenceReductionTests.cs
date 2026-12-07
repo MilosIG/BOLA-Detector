@@ -120,4 +120,134 @@ public sealed class RegressionSequenceReductionTests
         Assert.That(() => ReduceDocumentRegressionSequence.Reduce(Fixture, 0),
             Throws.TypeOf<ArgumentOutOfRangeException>());
     }
+
+    [Test]
+    public void Reduce_ReportsDeterministicComparisonMetrics()
+    {
+        var result = ReduceDocumentRegressionSequence.Reduce(Fixture);
+        var comparison = result.Comparison!;
+        var repeated = ReduceDocumentRegressionSequence.Reduce(Fixture).Comparison!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(comparison.Error, Is.Null);
+            Assert.That(comparison.OriginalStepIds, Is.EqualTo(Fixture.Select(step => step.Id)));
+            Assert.That(comparison.RetainedStepIds, Is.EqualTo(Fixture.Select(step => step.Id).Except(result.RemovedStepIds)));
+            Assert.That(comparison.RetainedStepIds, Is.EqualTo(repeated.RetainedStepIds));
+            Assert.That(comparison.RemovedStepCount, Is.EqualTo(2));
+            Assert.That(comparison.ReductionPercentage, Is.EqualTo(25m));
+            Assert.That(comparison.RequiredAssertionIds, Is.EqualTo(result.RetainedFunctionalAssertions));
+            Assert.That(comparison.MissingRequiredAssertionIds, Is.Empty);
+            Assert.That(comparison.AssertionRetentionPercentage, Is.EqualTo(100m));
+            Assert.That(comparison.PreservesStepOrder, Is.True);
+            Assert.That(comparison.BudgetUtilizationPercentage, Is.EqualTo(2m));
+        });
+    }
+
+    [TestCase(100, RegressionReductionTermination.Reduced, 25, 2)]
+    [TestCase(1, RegressionReductionTermination.EvaluationBudgetExhausted, 12.5, 100)]
+    public void Reduce_ReportsBudgetAndLastRetainedSequence(
+        int budget, RegressionReductionTermination reason, double reduction, int utilization)
+    {
+        var result = ReduceDocumentRegressionSequence.Reduce(Fixture, budget);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.TerminationReason, Is.EqualTo(reason));
+            Assert.That(result.Comparison!.Error, Is.Null);
+            Assert.That(result.Comparison.ReductionPercentage, Is.EqualTo((decimal)reduction));
+            Assert.That(result.Comparison.BudgetUtilizationPercentage, Is.EqualTo(utilization));
+        });
+    }
+
+    [Test]
+    public void Reduce_WhenThereAreNoObservations_ReportsNoReduction()
+    {
+        var result = ReduceDocumentRegressionSequence.Reduce(Fixture.RemoveAt(5).RemoveAt(2));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.TerminationReason, Is.EqualTo(RegressionReductionTermination.Irreducible));
+            Assert.That(result.Comparison!.Error, Is.Null);
+            Assert.That(result.Comparison.ReductionPercentage, Is.Zero);
+            Assert.That(result.Comparison.BudgetUtilizationPercentage, Is.Zero);
+            Assert.That(result.EvaluationBudgetExhausted, Is.False);
+        });
+    }
+
+    [Test]
+    public void Compare_WhenAssertionIsMissing_ReportsItsIdentifier()
+    {
+        var result = RegressionSequenceComparison.Compare(Fixture, Fixture.RemoveAt(7), 1, 100,
+            RegressionReductionTermination.Reduced);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.TerminationReason, Is.EqualTo(RegressionReductionTermination.InvalidComparison));
+            Assert.That(result.Comparison!.MissingRequiredAssertionIds, Is.EqualTo(new[] { "verify-absence" }));
+            Assert.That(result.Comparison.AssertionRetentionPercentage, Is.EqualTo(200m / 3));
+            Assert.That(result.DependencyValidation.IsValid, Is.False);
+        });
+    }
+
+    [Test]
+    public void Compare_WhenIndependentObservationMoves_RejectsOrderEvenWithValidDependencies()
+    {
+        var reordered = Fixture.RemoveAt(2).Insert(1, Fixture[2]);
+        var result = RegressionSequenceComparison.Compare(Fixture, reordered, 0, 100,
+            RegressionReductionTermination.Irreducible);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.DependencyValidation.IsValid, Is.True);
+            Assert.That(result.Comparison!.PreservesStepOrder, Is.False);
+            Assert.That(result.TerminationReason, Is.EqualTo(RegressionReductionTermination.InvalidComparison));
+        });
+    }
+
+    [Test]
+    public void Compare_WhenCandidateChangesIdentifiersOrDefinitions_RejectsComparison()
+    {
+        var renamed = Fixture.SetItem(2, Fixture[2] with { Id = "new-observation" });
+        var redefined = Fixture.SetItem(2, Fixture[2] with { DependsOn = [] });
+        var duplicated = Fixture.SetItem(2, Fixture[2] with { Id = Fixture[5].Id });
+
+        foreach (var candidate in new[] { renamed, redefined, duplicated })
+        {
+            var result = RegressionSequenceComparison.Compare(Fixture, candidate, 0, 100,
+                RegressionReductionTermination.Irreducible);
+
+            Assert.That(result.TerminationReason, Is.EqualTo(RegressionReductionTermination.InvalidComparison));
+            Assert.That(result.Comparison!.Error, Is.Not.Null);
+        }
+    }
+
+    [TestCase(101, 100, RegressionReductionTermination.Irreducible)]
+    [TestCase(-1, 100, RegressionReductionTermination.Irreducible)]
+    [TestCase(0, 0, RegressionReductionTermination.Irreducible)]
+    [TestCase(99, 100, RegressionReductionTermination.EvaluationBudgetExhausted)]
+    [TestCase(1, 100, RegressionReductionTermination.Reduced)]
+    public void Compare_WhenEvaluationMetadataIsInconsistent_RejectsComparison(
+        int evaluations, int budget, RegressionReductionTermination reason)
+    {
+        var result = RegressionSequenceComparison.Compare(Fixture, Fixture, evaluations, budget, reason);
+
+        Assert.That(result.TerminationReason, Is.EqualTo(RegressionReductionTermination.InvalidComparison));
+        if (budget <= 0 || evaluations < 0 || evaluations > budget)
+            Assert.That(result.Comparison!.BudgetUtilizationPercentage, Is.Null);
+    }
+
+    [Test]
+    public void Reduce_WhenSequenceIsEmpty_ReportsUndefinedPercentages()
+    {
+        var result = ReduceDocumentRegressionSequence.Reduce([]);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.TerminationReason, Is.EqualTo(RegressionReductionTermination.InvalidOriginal));
+            Assert.That(result.Comparison!.ReductionPercentage, Is.Null);
+            Assert.That(result.Comparison.AssertionRetentionPercentage, Is.Null);
+            Assert.That(result.Comparison.BudgetUtilizationPercentage, Is.Zero);
+        });
+    }
 }

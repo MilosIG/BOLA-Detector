@@ -3,7 +3,7 @@ using System.Collections.Immutable;
 namespace BolaDetector.Application;
 
 public enum DocumentRegressionOperation { Create, VerifyCreated, Update, VerifyUpdated, Delete, VerifyAbsent, Observe }
-public enum RegressionReductionTermination { Reduced, Irreducible, InvalidOriginal, EvaluationBudgetExhausted }
+public enum RegressionReductionTermination { Reduced, Irreducible, InvalidOriginal, EvaluationBudgetExhausted, InvalidComparison }
 
 public sealed record DocumentRegressionStep(string Id, DocumentRegressionOperation Operation, ImmutableArray<string> DependsOn);
 
@@ -22,6 +22,8 @@ public sealed record RegressionSequenceReductionResult(
     RegressionReductionTermination TerminationReason,
     int MaximumCandidateEvaluations)
 {
+    public RegressionSequenceComparison? Comparison { get; internal init; }
+
     public bool EvaluationBudgetExhausted => TerminationReason == RegressionReductionTermination.EvaluationBudgetExhausted;
 }
 
@@ -81,7 +83,6 @@ public static class ReduceDocumentRegressionSequence
                     continue;
 
                 best = candidate;
-                validation = candidateValidation;
                 granularity = 2;
                 accepted = true;
                 break;
@@ -98,18 +99,11 @@ public static class ReduceDocumentRegressionSequence
         return Result(best.Length < sequence.Length
             ? RegressionReductionTermination.Reduced : RegressionReductionTermination.Irreducible);
 
-        RegressionSequenceReductionResult Result(RegressionReductionTermination reason)
-        {
-            var retained = best.Where(step => step is not null).Select(step => step.Id).ToHashSet(StringComparer.Ordinal);
-            return new(sequence.Length, best.Length,
-                [.. sequence.Where(step => step is not null && !retained.Contains(step.Id)).Select(step => step.Id)],
-                validation.IsValid ? [.. best.Where(step => step.Operation is DocumentRegressionOperation.VerifyCreated
-                    or DocumentRegressionOperation.VerifyUpdated or DocumentRegressionOperation.VerifyAbsent).Select(step => step.Id)] : [],
-                validation, evaluations, reason, maximumCandidateEvaluations);
-        }
+        RegressionSequenceReductionResult Result(RegressionReductionTermination reason) =>
+            RegressionSequenceComparison.Compare(sequence, best, evaluations, maximumCandidateEvaluations, reason);
     }
 
-    private static RegressionDependencyValidation Validate(ImmutableArray<DocumentRegressionStep> steps)
+    internal static RegressionDependencyValidation Validate(ImmutableArray<DocumentRegressionStep> steps)
     {
         if (steps.Any(step => step is null || string.IsNullOrWhiteSpace(step.Id) || step.DependsOn.IsDefault))
             return new(null, "Each step requires an identifier and an initialized prerequisite list.");
