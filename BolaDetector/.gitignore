@@ -9,3 +9,6 @@ TestResults/
 *.user
 .tools/
 *.tsbuildinfo
+
+# Local database workspace. Keep docs/database/ available to Git.
+/database/

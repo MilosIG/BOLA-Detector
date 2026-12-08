@@ -1,0 +1,27 @@
+# Local database scripts, dumps, and physical database files
+*.[sS][qQ][lL]
+*.[sS][qQ][lL].*
+*.[dD][uU][mM][pP]
+*.[dD][uU][mM][pP].*
+*.bak
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.sqlite*-journal
+*.sqlite*-shm
+*.sqlite*-wal
+*.mdf
+*.ldf
+*.ibd
+*.sdi
+*.myd
+*.MYD
+*.myi
+*.MYI
+ibdata[0-9]*
+undo_[0-9]*
+ib_logfile[0-9]*
+\#innodb_redo/

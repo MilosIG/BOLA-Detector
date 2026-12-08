@@ -446,16 +446,13 @@ Offline procjena provjerava da li kandidat čuva referencu na nalaz, autorizacij
 
 ## Ostali dijelovi šablona
 
-Glavni `BolaDetector.Api` ima MySQL/EF Core/Identity osnovu i nije potreban za demo. Za bazu i migracije:
+Glavni `BolaDetector.Api` ima MySQL/EF Core/Identity osnovu. Demo se pokreće zasebno. Projekat koristi Database First. Fizičku šemu definišu lokalne SQL skripte u direktoriju `database/scripts/`, a primjenjuju se ručno kroz MySQL Workbench. Akademski zahtjev zabranjuje dodavanje SQL skripti, dumpova i fizičkih datoteka baze u Git commit ili njihovo slanje na GitHub, uključujući kopije u arhivama i dokumentaciji. Dokumentacija šeme pripada repozitoriju. Lokalni MySQL podaci ostaju u Docker volumenu.
 
-```powershell
-docker compose up -d mysql
-dotnet tool install dotnet-ef --tool-path ./.tools --version 8.0.11
-./.tools/dotnet-ef migrations add InitialCreate --project src/BolaDetector.Infrastructure --startup-project src/BolaDetector.Api --output-dir Persistence/Migrations
-./.tools/dotnet-ef database update --project src/BolaDetector.Infrastructure --startup-project src/BolaDetector.Api
-dotnet run --project src/BolaDetector.Api
-```
+1. Na praznoj šemi `bola` jednom izvrši lokalnu skriptu `001_identity_schema.sql`, zatim `001_identity_schema_verify.sql`. Ako Identity tabele već postoje, provjeri ih bez ponovnog izvršavanja prve skripte. [Postupak za Identity šemu](docs/implementation-v10-2-2-identity-database-schema.md)
+2. Poslije provjere Identity ključa, jednom izvrši lokalnu skriptu `002_project_configuration_schema.sql`, zatim pokreni `002_project_configuration_schema_verify.sql` za provjeru. [Postupak za projekte i verzije konfiguracije](docs/implementation-v10-2-3-project-and-configuration-tables.md)
 
-`docker compose up --build -d` pokreće bazu, glavni API i testni API; demo se pokreće na hostu. Migracije nisu automatske. Docker/MySQL nisu provjeravani u ovom refaktorisanju. React šablon nije povezan s detektorom; pokretanje: `cd src/BolaDetector.Web`, `npm install`, `npm run dev`.
+Git pravila isključuju lokalni direktorij baze i uobičajene formate skripti, dumpova i datoteka baze. Provjeri sadržaj pripremljen za commit jer pravila ignorišu nove datoteke prema putanji i nazivu, a Git i dalje pamti ranije praćene datoteke.
+
+Compose definiše bazu, glavni API i testni API. Reverse engineering aplikacionih tabela slijedi nakon izrade njihove SQL šeme. Za pokretanje React šablona koristi `cd src/BolaDetector.Web`, `npm install` i `npm run dev`.
 
 [Primjena SOLID principa i arhitektonske granice](docs/solid-architecture.md). [Istorijski zapis prve implementacije](docs/implementation-v1.md).
