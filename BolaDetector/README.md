@@ -457,6 +457,8 @@ Glavni `BolaDetector.Api` ima MySQL/EF Core/Identity osnovu. Demo se pokreće za
 
 Test upisa kroz EF Core pokreni uz eksplicitno postavljenu varijablu `BOLA_PERSISTENCE_TEST_CONNECTION` za lokalnu bazu. [Postupak i granice integracije](docs/implementation-v10-2-9-backend-persistence-integration.md)
 
+Registracija je podrazumijevano isključena. Za lokalnu HTTPS provjeru koristi `Registration__Enabled=true` i antiforgery token. [Ugovor za registraciju i provjera na MySQL-u](docs/implementation-v10-3-2-user-registration.md)
+
 Git pravila isključuju lokalni direktorij baze i uobičajene formate skripti, dumpova i datoteka baze. Provjeri sadržaj pripremljen za commit jer pravila ignorišu nove datoteke prema putanji i nazivu, a Git i dalje pamti ranije praćene datoteke.
 
 Compose definiše bazu, glavni API i testni API. EF Core mapiranja aplikacionih tabela nalaze se u Infrastructure sloju. [Postupak za Database First reverse engineering](docs/implementation-v10-2-8-ef-core-reverse-engineering.md) opisuje kako ponoviti generisanje u izolovanom direktoriju. Za pokretanje React šablona koristi `cd src/BolaDetector.Web`, `npm install` i `npm run dev`.

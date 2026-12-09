@@ -1,5 +1,7 @@
 # Platform authentication architecture
 
+Phase 10.3.2 implements the registration and antiforgery routes behind a local HTTPS opt-in and removes the legacy `/auth` group. The current status and test instructions are in the [registration implementation guide](../implementation-v10-3-2-user-registration.md). The baseline below describes the system audited in Phase 10.3.1.
+
 ## Current system and decision
 
 The .NET 8 API registers `AddIdentityApiEndpoints<IdentityUser>()` with EF stores in `PersistenceServiceCollectionExtensions.AddBolaPersistence`. `PlatformEndpoints.MapPlatformEndpoints` maps the framework's Identity group at `/auth`. It can issue an Identity application cookie or an opaque Identity bearer token. The default composite handler attempts bearer authentication first and falls back to the application cookie when there is no bearer result. The existing browser application has no sign-in integration. See the [source audit](authentication-security-audit.md) for the current route inventory. [ASP.NET Core 8 Identity registration](https://github.com/dotnet/aspnetcore/blob/v8.0.11/src/Identity/Core/src/IdentityServiceCollectionExtensions.cs#L126-L141)

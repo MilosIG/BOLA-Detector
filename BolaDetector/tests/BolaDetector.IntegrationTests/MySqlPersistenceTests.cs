@@ -267,7 +267,7 @@ public sealed class MySqlPersistenceTests
         Assert.That(await db.Users.AnyAsync(row => row.Id == owner, token), Is.False);
     }
 
-    private static async Task<string[]> SnapshotDatabaseAsync(MySqlConnection connection, CancellationToken token)
+    internal static async Task<string[]> SnapshotDatabaseAsync(MySqlConnection connection, CancellationToken token)
     {
         var tables = new List<string>();
         await using (var query = new MySqlCommand("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'", connection))

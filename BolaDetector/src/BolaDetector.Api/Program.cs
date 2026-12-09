@@ -1,4 +1,5 @@
 using BolaDetector.Api.Endpoints;
+using BolaDetector.Api.Registration;
 using BolaDetector.Application;
 using BolaDetector.Engine;
 using BolaDetector.Infrastructure;
@@ -8,12 +9,18 @@ var connection = builder.Configuration.GetConnectionString("Default")
     ?? throw new InvalidOperationException("ConnectionStrings:Default is required.");
 builder.Services.AddBolaPersistence(connection);
 builder.Services.AddAuthorization();
+builder.Services.AddPlatformRegistration();
 builder.Services.AddSingleton<IAuthorizationOracle, AuthorizationOracle>();
 builder.Services.AddSingleton<IOpenApiImporter, OpenApiImporter>();
 var app = builder.Build();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapPlatformEndpoints();
+if (app.Configuration.GetValue<bool>("Registration:Enabled"))
+{
+    app.MapRegistrationEndpoints();
+}
+
 app.MapProjectEndpoints();
 app.Run();
 public partial class Program { }

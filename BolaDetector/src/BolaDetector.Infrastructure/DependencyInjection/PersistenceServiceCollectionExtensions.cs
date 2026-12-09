@@ -17,6 +17,7 @@ public static class PersistenceServiceCollectionExtensions
             options.UseMySql(settings.ConnectionString, new MySqlServerVersion(new Version(8, 4, 0)));
         }, ServiceLifetime.Scoped);
         services.AddIdentityApiEndpoints<IdentityUser>().AddEntityFrameworkStores<BolaDbContext>();
+        services.AddScoped<IUserValidator<IdentityUser>, IdentityEmailCollisionValidator>();
         services.AddScoped<IApiProjectReader, EfApiProjectReader>();
         services.AddScoped<IProjectPersistence, EfProjectPersistence>();
         services.AddScoped<IPreparedReportPersistence, EfPreparedReportPersistence>();
