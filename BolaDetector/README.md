@@ -457,6 +457,6 @@ Glavni `BolaDetector.Api` ima MySQL/EF Core/Identity osnovu. Demo se pokreće za
 
 Git pravila isključuju lokalni direktorij baze i uobičajene formate skripti, dumpova i datoteka baze. Provjeri sadržaj pripremljen za commit jer pravila ignorišu nove datoteke prema putanji i nazivu, a Git i dalje pamti ranije praćene datoteke.
 
-Compose definiše bazu, glavni API i testni API. Reverse engineering aplikacionih tabela slijedi nakon izrade njihove SQL šeme. Za pokretanje React šablona koristi `cd src/BolaDetector.Web`, `npm install` i `npm run dev`.
+Compose definiše bazu, glavni API i testni API. EF Core mapiranja aplikacionih tabela nalaze se u Infrastructure sloju. [Postupak za Database First reverse engineering](docs/implementation-v10-2-8-ef-core-reverse-engineering.md) opisuje kako ponoviti generisanje u izolovanom direktoriju. Za pokretanje React šablona koristi `cd src/BolaDetector.Web`, `npm install` i `npm run dev`.
 
 [Primjena SOLID principa i arhitektonske granice](docs/solid-architecture.md). [Istorijski zapis prve implementacije](docs/implementation-v1.md).
