@@ -1,7 +1,9 @@
 using BolaDetector.Application;
+using BolaDetector.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using MySqlConnector;
 namespace BolaDetector.Infrastructure;
 
@@ -9,13 +11,16 @@ public static class PersistenceServiceCollectionExtensions
 {
     public static IServiceCollection AddBolaPersistence(this IServiceCollection services, string connectionString)
     {
-        services.AddDbContext<BolaDbContext>(options =>
+        services.AddDbContextFactory<BolaDbContext>(options =>
         {
             var settings = new MySqlConnectionStringBuilder(connectionString) { GuidFormat = MySqlGuidFormat.None };
             options.UseMySql(settings.ConnectionString, new MySqlServerVersion(new Version(8, 4, 0)));
-        });
+        }, ServiceLifetime.Scoped);
         services.AddIdentityApiEndpoints<IdentityUser>().AddEntityFrameworkStores<BolaDbContext>();
         services.AddScoped<IApiProjectReader, EfApiProjectReader>();
+        services.AddScoped<IProjectPersistence, EfProjectPersistence>();
+        services.AddScoped<IPreparedReportPersistence, EfPreparedReportPersistence>();
+        services.TryAddSingleton<ValidateRecordedEvidenceArtifact>();
         return services;
     }
 }

@@ -5,9 +5,11 @@ namespace BolaDetector.Infrastructure;
 
 public sealed class EfApiProjectReader(BolaDbContext database) : IApiProjectReader
 {
-    public async Task<IReadOnlyList<ApiProject>> ReadAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ApiProject>> ReadAsync(string trustedOwnerId, CancellationToken cancellationToken)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(trustedOwnerId);
         var rows = await database.Projects.AsNoTracking()
+            .Where(project => project.OwnerUserId == trustedOwnerId)
             .Select(project => new { project.ProjectId, project.Name })
             .ToListAsync(cancellationToken);
 

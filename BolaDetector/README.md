@@ -455,6 +455,8 @@ Glavni `BolaDetector.Api` ima MySQL/EF Core/Identity osnovu. Demo se pokreće za
 5. Nakon provjere šeme 004 jednom izvrši lokalnu skriptu `005_replay_artifact_schema.sql`, zatim pokreni `005_replay_artifact_schema_verify.sql`. Očekuj 19 osnovnih tabela i 66 rezultata `PASS`. [Postupak za artefakte i rezultate ponovne analize](docs/implementation-v10-2-6-replay-artifact-tables.md)
 6. Nakon svih metapodatkovnih provjera, zaustavi lokalne procese koji upisuju podatke i otvori novu Workbench sesiju za `bola`. Pokreni ignorisanu lokalnu skriptu `006_database_schema_validation.sql` prema postupku za validaciju. Očekuj 149 testnih i tri kontrolna rezultata `PASS`, bez preostalih sintetičkih zapisa i validacione procedure. [Postupak i matrica validacije](docs/implementation-v10-2-7-database-schema-validation.md)
 
+Test upisa kroz EF Core pokreni uz eksplicitno postavljenu varijablu `BOLA_PERSISTENCE_TEST_CONNECTION` za lokalnu bazu. [Postupak i granice integracije](docs/implementation-v10-2-9-backend-persistence-integration.md)
+
 Git pravila isključuju lokalni direktorij baze i uobičajene formate skripti, dumpova i datoteka baze. Provjeri sadržaj pripremljen za commit jer pravila ignorišu nove datoteke prema putanji i nazivu, a Git i dalje pamti ranije praćene datoteke.
 
 Compose definiše bazu, glavni API i testni API. EF Core mapiranja aplikacionih tabela nalaze se u Infrastructure sloju. [Postupak za Database First reverse engineering](docs/implementation-v10-2-8-ef-core-reverse-engineering.md) opisuje kako ponoviti generisanje u izolovanom direktoriju. Za pokretanje React šablona koristi `cd src/BolaDetector.Web`, `npm install` i `npm run dev`.

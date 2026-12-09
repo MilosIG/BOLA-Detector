@@ -3,5 +3,5 @@ namespace BolaDetector.Application;
 
 public interface IApiProjectReader
 {
-    Task<IReadOnlyList<ApiProject>> ReadAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<ApiProject>> ReadAsync(string trustedOwnerId, CancellationToken cancellationToken);
 }

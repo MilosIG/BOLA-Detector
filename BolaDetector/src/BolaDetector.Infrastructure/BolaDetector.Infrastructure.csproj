@@ -1,5 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <InternalsVisibleTo Include="BolaDetector.IntegrationTests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../BolaDetector.Domain/BolaDetector.Domain.csproj" />
     <ProjectReference Include="../BolaDetector.Application/BolaDetector.Application.csproj" />
   </ItemGroup>

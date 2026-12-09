@@ -160,7 +160,7 @@ public sealed class DatabaseFirstModelTests
             WHERE TABLE_SCHEMA = DATABASE() AND CONSTRAINT_TYPE = 'CHECK'
             """), Is.EquivalentTo(checks));
 
-        var projects = await new EfApiProjectReader(context).ReadAsync(CancellationToken.None);
+        var projects = await new EfApiProjectReader(context).ReadAsync(Guid.NewGuid().ToString(), CancellationToken.None);
         TestContext.Progress.WriteLine($"MySQL {connection.ServerVersion}: compared {tables.Length} tables. Project query returned {projects.Count} rows.");
     }
 
