@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using BolaDetector.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -98,7 +99,7 @@ public sealed class RegistrationTests
         using var register = await client.PostAsJsonAsync(Register, new { email = ValidEmail, password = Passphrase });
         using var antiforgery = await client.GetAsync("/api/auth/antiforgery");
         Assert.That(register.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
-        Assert.That(antiforgery.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        Assert.That(antiforgery.StatusCode, Is.EqualTo(HttpStatusCode.OK));
     }
 
     [Test]
@@ -209,8 +210,7 @@ public sealed class RegistrationTests
             using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             await using var scope = factory.Services.CreateAsyncScope();
             var database = scope.ServiceProvider.GetRequiredService<BolaDbContext>();
-            var candidates = database.Users.Where(user => names.Contains(user.NormalizedUserName!) &&
-                names.Contains(user.NormalizedEmail!) && user.NormalizedUserName == user.NormalizedEmail);
+            var candidates = database.Users.Where(user => names.Contains(user.NormalizedUserName!));
             var ids = await candidates.Select(user => user.Id).ToArrayAsync(cleanup.Token);
             foreach (var id in ids)
             {
@@ -225,13 +225,19 @@ public sealed class RegistrationTests
     }
 
     private static WebApplicationFactory<Program> CreateFactory(string connection, ConcurrentRegistrationValidator? barrier = null,
-        bool enabled = true) =>
+        bool enabled = true) => CreatePlatformFactory(connection, enabled, configure: barrier is null
+            ? null : services => services.AddSingleton<IUserValidator<IdentityUser>>(barrier));
+
+    internal static WebApplicationFactory<Program> CreatePlatformFactory(string connection, bool enabled = true,
+        string? keyRing = null, bool allowUnconfirmed = false, Action<IServiceCollection>? configure = null) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ConnectionStrings:Default"] = connection,
-                ["Registration:Enabled"] = enabled.ToString()
+                ["Registration:Enabled"] = enabled.ToString(),
+                ["Session:KeyRingPath"] = keyRing,
+                ["Session:AllowUnconfirmedDevelopmentAccounts"] = allowUnconfirmed.ToString()
             }));
             builder.ConfigureTestServices(services =>
             {
@@ -241,10 +247,12 @@ public sealed class RegistrationTests
                 services.RemoveAll<BolaDbContext>();
                 services.AddDbContextFactory<BolaDbContext>(options =>
                     options.UseMySql(connection, new MySqlServerVersion(new Version(8, 4, 13))), ServiceLifetime.Scoped);
-                if (barrier is not null)
+                if (keyRing is null)
                 {
-                    services.AddSingleton<IUserValidator<IdentityUser>>(barrier);
+                    services.AddDataProtection().UseEphemeralDataProtectionProvider();
                 }
+
+                configure?.Invoke(services);
             });
         });
 

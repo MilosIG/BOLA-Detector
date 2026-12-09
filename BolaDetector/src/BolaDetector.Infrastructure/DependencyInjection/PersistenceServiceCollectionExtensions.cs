@@ -16,7 +16,7 @@ public static class PersistenceServiceCollectionExtensions
             var settings = new MySqlConnectionStringBuilder(connectionString) { GuidFormat = MySqlGuidFormat.None };
             options.UseMySql(settings.ConnectionString, new MySqlServerVersion(new Version(8, 4, 0)));
         }, ServiceLifetime.Scoped);
-        services.AddIdentityApiEndpoints<IdentityUser>().AddEntityFrameworkStores<BolaDbContext>();
+        services.AddIdentityCore<IdentityUser>().AddSignInManager().AddEntityFrameworkStores<BolaDbContext>();
         services.AddScoped<IUserValidator<IdentityUser>, IdentityEmailCollisionValidator>();
         services.AddScoped<IApiProjectReader, EfApiProjectReader>();
         services.AddScoped<IProjectPersistence, EfProjectPersistence>();

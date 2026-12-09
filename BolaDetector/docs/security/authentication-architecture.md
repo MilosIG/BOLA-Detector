@@ -1,5 +1,7 @@
 # Platform authentication architecture
 
+Phase 10.3.3 implements the [cookie-only login and logout flow](../implementation-v10-3-3-login-and-session-management.md), including local Data Protection configuration and explicit lockout. The original decisions and audited baseline are preserved below.
+
 Phase 10.3.2 implements the registration and antiforgery routes behind a local HTTPS opt-in and removes the legacy `/auth` group. The current status and test instructions are in the [registration implementation guide](../implementation-v10-3-2-user-registration.md). The baseline below describes the system audited in Phase 10.3.1.
 
 ## Current system and decision

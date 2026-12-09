@@ -1,0 +1,348 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using BolaDetector.Application;
+using BolaDetector.Infrastructure;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using MySqlConnector;
+using NUnit.Framework;
+
+namespace BolaDetector.IntegrationTests;
+
+[TestFixture]
+public sealed class SessionTests
+{
+    private const string Login = "/api/auth/login";
+    private const string Logout = "/api/auth/logout";
+    private const string Projects = "/api/projects";
+    private const string CsrfHeader = "X-CSRF-TOKEN";
+    private const string Password = "  synthetic session passphrase  ";
+    private const string NoDatabase = "Server=127.0.0.1;Port=1;Database=bola;User ID=unavailable;Connection Timeout=1";
+
+    [Test]
+    public async Task LoginRejectsUnsafeRequestsBeforeAccessingIdentity()
+    {
+        await using var factory = RegistrationTests.CreatePlatformFactory(NoDatabase);
+        using var browser = CreateClient(factory);
+        using var anonymous = await browser.GetAsync(Projects);
+        Assert.That(anonymous.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        Assert.That(anonymous.Headers.Location, Is.Null);
+        using var unauthenticatedLogout = await browser.PostAsync(Logout, null);
+        Assert.That(unauthenticatedLogout.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        using var getLogout = await browser.GetAsync(Logout);
+        Assert.That(getLogout.StatusCode, Is.EqualTo(HttpStatusCode.MethodNotAllowed));
+
+        using var cleartext = factory.CreateClient(new() { BaseAddress = new Uri("http://localhost"), AllowAutoRedirect = false });
+        using var insecure = await cleartext.PostAsJsonAsync(Login, new { email = "fixture@example.invalid", password = Password });
+        await CheckProblemAsync(insecure, HttpStatusCode.BadRequest, "https_required");
+        using var missing = await browser.PostAsJsonAsync(Login, new { email = "fixture@example.invalid", password = Password });
+        await CheckProblemAsync(missing, HttpStatusCode.BadRequest, "invalid_antiforgery");
+        browser.DefaultRequestHeaders.Add(CsrfHeader, "malformed");
+        using var malformedToken = await browser.PostAsJsonAsync(Login, new { email = "fixture@example.invalid", password = Password });
+        await CheckProblemAsync(malformedToken, HttpStatusCode.BadRequest, "invalid_antiforgery");
+
+        await RefreshAntiforgeryAsync(browser);
+        using var malformed = await browser.PostAsync(Login, new StringContent("{", Encoding.UTF8, "application/json"));
+        await CheckProblemAsync(malformed, HttpStatusCode.BadRequest, "invalid_body");
+        using var badInput = await browser.PostAsJsonAsync(Login, new { email = "invalid", password = "" });
+        await CheckProblemAsync(badInput, HttpStatusCode.BadRequest, "invalid_credentials_input");
+        using var tooLarge = await browser.PostAsync(Login, new StringContent(new string('x', 4097), Encoding.UTF8, "application/json"));
+        await CheckProblemAsync(tooLarge, HttpStatusCode.RequestEntityTooLarge, "body_too_large");
+    }
+
+    [Test]
+    public async Task LoginLimiterUsesConnectionAddressAndHasAnIndependentBudget()
+    {
+        await using var factory = RegistrationTests.CreatePlatformFactory(NoDatabase);
+        using var browser = CreateClient(factory);
+        await RefreshAntiforgeryAsync(browser);
+        for (var index = 0; index < 30; index++)
+        {
+            browser.DefaultRequestHeaders.Remove("X-Forwarded-For");
+            browser.DefaultRequestHeaders.Add("X-Forwarded-For", $"192.0.2.{index + 1}");
+            using var rejected = await browser.PostAsJsonAsync(Login, new { email = "fixture@example.invalid", password = "" });
+            Assert.That(rejected.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        }
+
+        using var limited = await browser.PostAsJsonAsync(Login, new { email = "fixture@example.invalid", password = Password });
+        await CheckProblemAsync(limited, HttpStatusCode.TooManyRequests, "login_throttled");
+        Assert.That(limited.Headers.RetryAfter, Is.Not.Null);
+        using var registration = await browser.PostAsJsonAsync("/api/auth/register", new { email = "fixture@example.invalid", password = "" });
+        await CheckProblemAsync(registration, HttpStatusCode.BadRequest, "invalid_password");
+    }
+
+    [Test]
+    public async Task LiveMySqlSupportsCookieSessionsLockoutRestartAndVerifiedCleanup()
+    {
+        var supplied = Environment.GetEnvironmentVariable("BOLA_PERSISTENCE_TEST_CONNECTION");
+        if (string.IsNullOrWhiteSpace(supplied))
+        {
+            Assert.Ignore("Set BOLA_PERSISTENCE_TEST_CONNECTION for local session write verification.");
+        }
+
+        var settings = new MySqlConnectionStringBuilder(supplied) { GuidFormat = MySqlGuidFormat.None };
+        Assert.That(settings.Server, Is.EqualTo("127.0.0.1"));
+        Assert.That(settings.Port, Is.EqualTo(3310));
+        Assert.That(settings.Database, Is.EqualTo("bola"));
+        Assert.That(settings.UserID, Is.EqualTo("bola"));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(75));
+        var token = timeout.Token;
+        await using var connection = new MySqlConnection(settings.ConnectionString);
+        await connection.OpenAsync(token);
+        Assert.That(connection.ServerVersion, Does.StartWith("8.4.13"));
+        var baseline = await MySqlPersistenceTests.SnapshotDatabaseAsync(connection, token);
+        var keyRing = Directory.CreateTempSubdirectory("bola-session-test-");
+        var time = new TestClock(DateTimeOffset.UtcNow);
+        var first = $"session-{Guid.NewGuid():N}@example.invalid";
+        var second = $"session-{Guid.NewGuid():N}@example.invalid";
+        var userNames = new[] { first.ToUpperInvariant(), second.ToUpperInvariant() };
+        var firstProject = Guid.NewGuid();
+        var secondProject = Guid.NewGuid();
+        var projectKeys = new[] { firstProject.ToByteArray(bigEndian: true), secondProject.ToByteArray(bigEndian: true) };
+        void ConfigureClock(IServiceCollection services)
+        {
+            services.PostConfigure<CookieAuthenticationOptions>(IdentityConstants.ApplicationScheme, options => options.TimeProvider = time);
+            services.PostConfigure<SecurityStampValidatorOptions>(options => options.TimeProvider = time);
+        }
+
+        try
+        {
+            await using var factory = RegistrationTests.CreatePlatformFactory(settings.ConnectionString, keyRing: keyRing.FullName,
+                allowUnconfirmed: true, configure: ConfigureClock);
+            await using (var scope = factory.Services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<BolaDbContext>();
+                Assert.That(await db.Users.AnyAsync(user => userNames.Contains(user.NormalizedUserName!) ||
+                    userNames.Contains(user.NormalizedEmail!), token), Is.False);
+                Assert.That(await db.Projects.AnyAsync(project =>
+                    project.ProjectId == projectKeys[0] || project.ProjectId == projectKeys[1], token), Is.False);
+            }
+
+            try
+            {
+                using var firstBrowser = CreateClient(factory);
+                using var secondBrowser = CreateClient(factory);
+                await RegisterAsync(firstBrowser, first, token);
+                await RegisterAsync(secondBrowser, second, token);
+
+                await using (var scope = factory.Services.CreateAsyncScope())
+                {
+                    var users = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>();
+                    var projects = scope.ServiceProvider.GetRequiredService<IProjectPersistence>();
+                    var firstUser = await users.FindByNameAsync(first);
+                    var secondUser = await users.FindByNameAsync(second);
+                    var createdAt = DateTime.UtcNow;
+                    createdAt = createdAt.AddTicks(-(createdAt.Ticks % 10));
+                    await projects.CreateAsync(firstUser!.Id, firstProject, "Synthetic first project", createdAt, token);
+                    await projects.CreateAsync(secondUser!.Id, secondProject, "Synthetic second project", createdAt, token);
+                }
+
+                await using (var defaultPolicy = RegistrationTests.CreatePlatformFactory(settings.ConnectionString, keyRing: keyRing.FullName))
+                {
+                    using var defaultBrowser = CreateClient(defaultPolicy);
+                    await RefreshAntiforgeryAsync(defaultBrowser);
+                    using var unconfirmed = await LoginAsync(defaultBrowser, first, Password, token);
+                    await CheckProblemAsync(unconfirmed, HttpStatusCode.Unauthorized, "invalid_credentials");
+                }
+
+                using var unknown = await LoginAsync(firstBrowser, $"absent-{Guid.NewGuid():N}@example.invalid", Password, token);
+                using var incorrect = await LoginAsync(firstBrowser, first, Password.Trim(), token);
+                await CheckProblemAsync(unknown, HttpStatusCode.Unauthorized, "invalid_credentials");
+                await CheckProblemAsync(incorrect, HttpStatusCode.Unauthorized, "invalid_credentials");
+                Assert.That(await incorrect.Content.ReadAsStringAsync(token), Is.EqualTo(await unknown.Content.ReadAsStringAsync(token)));
+                await CheckLockoutAsync(factory, first, 1, locked: false);
+
+                using var success = await LoginAsync(firstBrowser, first.ToUpperInvariant(), Password, token);
+                var firstCookie = await VerifyCookieAsync(success);
+                await CheckLockoutAsync(factory, first, 0, locked: false);
+                using var secondSuccess = await LoginAsync(secondBrowser, second, Password, token);
+                var secondCookie = await VerifyCookieAsync(secondSuccess);
+                await AssertProjectAsync(firstBrowser, firstProject, token);
+                await AssertProjectAsync(secondBrowser, secondProject, token);
+                Assert.That(keyRing.GetFiles("*.xml"), Is.Not.Empty);
+
+                using var staleAnonymousToken = await firstBrowser.PostAsync(Logout, null, token);
+                await CheckProblemAsync(staleAnonymousToken, HttpStatusCode.BadRequest, "invalid_antiforgery");
+
+                await using var restarted = RegistrationTests.CreatePlatformFactory(settings.ConnectionString, keyRing: keyRing.FullName,
+                    allowUnconfirmed: true, configure: ConfigureClock);
+                using var restartedBrowser = CreateClient(restarted, handleCookies: false);
+                restartedBrowser.DefaultRequestHeaders.Add("Cookie", firstCookie);
+                await AssertProjectAsync(restartedBrowser, firstProject, token);
+
+                await using (var restricted = RegistrationTests.CreatePlatformFactory(settings.ConnectionString, keyRing: keyRing.FullName,
+                    configure: services =>
+                    {
+                        ConfigureClock(services);
+                        services.PostConfigure<AuthorizationOptions>(options => options.DefaultPolicy =
+                            new AuthorizationPolicyBuilder().RequireAuthenticatedUser().RequireClaim("fixture-only").Build());
+                    }))
+                {
+                    using var forbiddenBrowser = CreateClient(restricted, handleCookies: false);
+                    forbiddenBrowser.DefaultRequestHeaders.Add("Cookie", firstCookie);
+                    using var forbidden = await forbiddenBrowser.GetAsync(Projects, token);
+                    await CheckProblemAsync(forbidden, HttpStatusCode.Forbidden, "access_denied");
+                }
+
+                // Validate a still-valid ticket after the periodic stamp check, then verify its original expiry.
+                time.Advance(TimeSpan.FromMinutes(6));
+                await AssertProjectAsync(firstBrowser, firstProject, token);
+                await RefreshAntiforgeryAsync(firstBrowser);
+                using var loggedOut = await firstBrowser.PostAsync(Logout, null, token);
+                Assert.That(loggedOut.StatusCode, Is.EqualTo(HttpStatusCode.NoContent));
+                Assert.That(loggedOut.Headers.GetValues("Set-Cookie").Single(value => value.StartsWith("__Host-Bola.Session=", StringComparison.Ordinal)),
+                    Does.StartWith("__Host-Bola.Session=;").And.Contain("expires="));
+                using var signedOut = await firstBrowser.GetAsync(Projects, token);
+                Assert.That(signedOut.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+                using var staleAuthenticated = await LoginAsync(firstBrowser, first, Password, token);
+                await CheckProblemAsync(staleAuthenticated, HttpStatusCode.BadRequest, "invalid_antiforgery");
+                await RefreshAntiforgeryAsync(firstBrowser);
+
+                // A copied ticket still works after ordinary logout; a stamp update rejects it at the next check.
+                await AssertProjectAsync(restartedBrowser, firstProject, token);
+                await using (var scope = factory.Services.CreateAsyncScope())
+                {
+                    var users = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>();
+                    Assert.That((await users.UpdateSecurityStampAsync((await users.FindByNameAsync(first))!)).Succeeded, Is.True);
+                }
+
+                time.Advance(TimeSpan.FromMinutes(6));
+                using var invalidated = await restartedBrowser.GetAsync(Projects, token);
+                Assert.That(invalidated.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+
+                using var lockoutBrowser = CreateClient(restarted);
+                await RefreshAntiforgeryAsync(lockoutBrowser);
+                for (var attempt = 0; attempt < 5; attempt++)
+                {
+                    using var failure = await LoginAsync(lockoutBrowser, second, Password.Trim(), token);
+                    await CheckProblemAsync(failure, HttpStatusCode.Unauthorized, "invalid_credentials");
+                }
+                await CheckLockoutAsync(factory, second, 0, locked: true);
+                using var locked = await LoginAsync(lockoutBrowser, second, Password, token);
+                await CheckProblemAsync(locked, HttpStatusCode.Unauthorized, "invalid_credentials");
+                Assert.That(locked.Headers.Contains("Set-Cookie"), Is.False);
+                for (var attempt = 0; attempt < 2; attempt++)
+                {
+                    using var stillLocked = await LoginAsync(lockoutBrowser, second, Password, token);
+                    await CheckProblemAsync(stillLocked, HttpStatusCode.Unauthorized, "invalid_credentials");
+                }
+                using var identifierLimited = await LoginAsync(lockoutBrowser, second.ToUpperInvariant(), Password, token);
+                await CheckProblemAsync(identifierLimited, HttpStatusCode.TooManyRequests, "login_throttled");
+
+                await AssertProjectAsync(secondBrowser, secondProject, token);
+                time.Advance(TimeSpan.FromMinutes(19));
+                using var expired = await secondBrowser.GetAsync(Projects, token);
+                Assert.That(expired.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+                using var expiredCopy = CreateClient(restarted, handleCookies: false);
+                expiredCopy.DefaultRequestHeaders.Add("Cookie", secondCookie);
+                using var expiredOriginal = await expiredCopy.GetAsync(Projects, token);
+                Assert.That(expiredOriginal.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+                TestContext.Progress.WriteLine("Live MySQL sessions verified: registration, lockout, ownership, logout, restart, stamp invalidation and expiration.");
+            }
+            finally
+            {
+                using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                await CleanupAsync(factory, userNames, projectKeys, cleanup.Token);
+                Assert.That(await MySqlPersistenceTests.SnapshotDatabaseAsync(connection, cleanup.Token), Is.EqualTo(baseline));
+                TestContext.Progress.WriteLine("Session fixture cleanup verified. All 19 table definitions and row counts match.");
+            }
+        }
+        finally
+        {
+            Assert.That(keyRing.Parent?.FullName, Is.EqualTo(Path.TrimEndingDirectorySeparator(Path.GetTempPath())));
+            keyRing.Delete(recursive: true);
+        }
+    }
+
+    private static async Task CleanupAsync(WebApplicationFactory<Program> factory, string[] userNames, byte[][] projectKeys, CancellationToken token)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<BolaDbContext>();
+        var users = db.Users.Where(user => userNames.Contains(user.NormalizedUserName!));
+        var ids = await users.Select(user => user.Id).ToArrayAsync(token);
+        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        var projects = db.Projects.Where(project => project.ProjectId == projectKeys[0] || project.ProjectId == projectKeys[1]);
+        await projects.Where(project => ids.Contains(project.OwnerUserId)).ExecuteDeleteAsync(token);
+        await users.Where(user => ids.Contains(user.Id)).ExecuteDeleteAsync(token);
+        await transaction.CommitAsync(token);
+        await using var verified = factory.Services.CreateAsyncScope();
+        var fresh = verified.ServiceProvider.GetRequiredService<BolaDbContext>();
+        Assert.That(await fresh.Users.AnyAsync(user => userNames.Contains(user.NormalizedUserName!), token), Is.False);
+        Assert.That(await fresh.Projects.AnyAsync(project =>
+            project.ProjectId == projectKeys[0] || project.ProjectId == projectKeys[1], token), Is.False);
+    }
+
+    private static async Task CheckLockoutAsync(WebApplicationFactory<Program> factory, string email, int count, bool locked)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>();
+        var user = (await users.FindByNameAsync(email))!;
+        Assert.That(await users.GetAccessFailedCountAsync(user), Is.EqualTo(count));
+        Assert.That(await users.IsLockedOutAsync(user), Is.EqualTo(locked));
+    }
+
+    private static HttpClient CreateClient(WebApplicationFactory<Program> factory, bool handleCookies = true) =>
+        factory.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = handleCookies });
+
+    private static async Task RefreshAntiforgeryAsync(HttpClient client)
+    {
+        using var response = await client.GetAsync("/api/auth/antiforgery");
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        client.DefaultRequestHeaders.Remove(CsrfHeader);
+        client.DefaultRequestHeaders.Add(CsrfHeader, json.RootElement.GetProperty("requestToken").GetString());
+    }
+
+    private static async Task RegisterAsync(HttpClient client, string email, CancellationToken token)
+    {
+        await RefreshAntiforgeryAsync(client);
+        using var response = await client.PostAsJsonAsync("/api/auth/register", new { email, password = Password }, token);
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Accepted));
+        Assert.That(response.Headers.Contains("Set-Cookie"), Is.False);
+        using var stillAnonymous = await client.GetAsync(Projects, token);
+        Assert.That(stillAnonymous.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+    }
+
+    private static Task<HttpResponseMessage> LoginAsync(HttpClient client, string email, string password, CancellationToken token) =>
+        client.PostAsJsonAsync(Login, new { email, password }, token);
+
+    private static async Task<string> VerifyCookieAsync(HttpResponseMessage response)
+    {
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.NoContent));
+        Assert.That(await response.Content.ReadAsStringAsync(), Is.Empty);
+        var cookie = response.Headers.GetValues("Set-Cookie").Single();
+        Assert.That(cookie.StartsWith("__Host-Bola.Session=", StringComparison.Ordinal) &&
+            cookie.Contains("secure") && cookie.Contains("httponly") && cookie.Contains("samesite=lax") &&
+            cookie.Contains("path=/") && !cookie.Contains("expires=") && !cookie.Contains("max-age=") &&
+            !cookie.Contains("domain="), Is.True, "Unexpected session cookie attributes.");
+        return cookie.Split(';', 2)[0];
+    }
+
+    private static async Task AssertProjectAsync(HttpClient client, Guid project, CancellationToken token)
+    {
+        using var response = await client.GetAsync(Projects, token);
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(token));
+        Assert.That(json.RootElement.EnumerateArray().Select(element => element.GetProperty("id").GetGuid()), Is.EqualTo(new[] { project }));
+    }
+
+    private static async Task CheckProblemAsync(HttpResponseMessage response, HttpStatusCode status, string code)
+    {
+        Assert.That(response.StatusCode, Is.EqualTo(status));
+        Assert.That(response.Headers.Location, Is.Null);
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.That(problem.RootElement.GetProperty("code").GetString(), Is.EqualTo(code));
+    }
+
+    private sealed class TestClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+        internal void Advance(TimeSpan duration) => now += duration;
+    }
+}

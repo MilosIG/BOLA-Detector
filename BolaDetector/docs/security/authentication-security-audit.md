@@ -1,5 +1,7 @@
 # Platform authentication security audit
 
+Phase 10.3.3 replaces the transitional authentication handler with the Identity application cookie, implements antiforgery-protected login and logout, and adds lockout, throttling and persistent key-ring configuration. See the [implementation and verification record](../implementation-v10-3-3-login-and-session-management.md) for the current controls and deployment limitations.
+
 Phase 10.3.2 removed the legacy `/auth` route group and implemented a bounded, opt-in registration route with throttling and antiforgery. See the [registration implementation guide](../implementation-v10-3-2-user-registration.md) for the current behavior and remaining gates. The findings below preserve the Phase 10.3.1 baseline.
 
 Source-level audit at clean commit `7dfee15`. The findings describe the checked-in application and documented Compose topology. Severity is assessed for intended deployment. P0 must be resolved before exposing the affected routes outside controlled development. P1 must be resolved before authentication acceptance. P2 is follow-up hardening. No requests, exploit attempts or account writes were performed.
