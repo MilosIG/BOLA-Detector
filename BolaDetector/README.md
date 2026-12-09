@@ -452,6 +452,7 @@ Glavni `BolaDetector.Api` ima MySQL/EF Core/Identity osnovu. Demo se pokreće za
 2. Poslije provjere Identity ključa, jednom izvrši lokalnu skriptu `002_project_configuration_schema.sql`, zatim pokreni `002_project_configuration_schema_verify.sql` za provjeru. [Postupak za projekte i verzije konfiguracije](docs/implementation-v10-2-3-project-and-configuration-tables.md)
 3. Nakon provjere šeme 002 jednom izvrši lokalnu skriptu `003_detection_run_finding_schema.sql`, zatim pokreni `003_detection_run_finding_schema_verify.sql`. [Postupak za pokretanja detekcije, izvršenja scenarija i nalaze](docs/implementation-v10-2-4-detection-run-and-finding-tables.md)
 4. Nakon provjere šeme 003 jednom izvrši lokalnu skriptu `004_report_lifecycle_schema.sql`, zatim pokreni `004_report_lifecycle_schema_verify.sql`. [Postupak za izvještaje, procjene i životni ciklus resursa](docs/implementation-v10-2-5-report-and-lifecycle-tables.md)
+5. Nakon provjere šeme 004 jednom izvrši lokalnu skriptu `005_replay_artifact_schema.sql`, zatim pokreni `005_replay_artifact_schema_verify.sql`. Očekuj 19 osnovnih tabela i 66 rezultata `PASS`. [Postupak za artefakte i rezultate ponovne analize](docs/implementation-v10-2-6-replay-artifact-tables.md)
 
 Git pravila isključuju lokalni direktorij baze i uobičajene formate skripti, dumpova i datoteka baze. Provjeri sadržaj pripremljen za commit jer pravila ignorišu nove datoteke prema putanji i nazivu, a Git i dalje pamti ranije praćene datoteke.
 
