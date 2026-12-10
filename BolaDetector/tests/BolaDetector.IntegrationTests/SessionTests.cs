@@ -364,9 +364,18 @@ public sealed class SessionTests
                 Is.EquivalentTo(new[] { firstProject.Id, secondProject.Id }));
             await AssertProjectAsync(secondBrowser, otherProject.Id, token);
 
-            var archiveKey = firstProject.Id.ToByteArray(bigEndian: true);
-            Assert.That(await db.Projects.Where(row => row.OwnerUserId == firstId && row.ProjectId == archiveKey)
-                .ExecuteUpdateAsync(row => row.SetProperty(project => project.ArchivedAt, expectedTime), token), Is.EqualTo(1));
+            var path = created.Headers.Location!.OriginalString;
+            const string renamed = "Renamed synthetic project";
+            using var otherArchive = await secondBrowser.PostAsync(path + "/archive", null, token);
+            await ProjectReadTests.AssertProblemAsync(otherArchive, 404, "project_not_found");
+            using var rename = await firstBrowser.PatchAsJsonAsync(path, new { name = $" {renamed} " }, token);
+            await ProjectMutationTests.CheckDetailsAsync(rename, renamed, null, firstProject.Id, expectedTime);
+            using var firstArchive = await firstBrowser.PostAsync(path + "/archive", null, token);
+            await ProjectMutationTests.CheckDetailsAsync(firstArchive, renamed, expectedTime, firstProject.Id, expectedTime);
+            using var repeatedArchive = await firstBrowser.PostAsync(path + "/archive", null, token);
+            await ProjectMutationTests.CheckDetailsAsync(repeatedArchive, renamed, expectedTime, firstProject.Id, expectedTime);
+            using var blockedRename = await firstBrowser.PatchAsJsonAsync(path, new { name = "blocked" }, token);
+            await ProjectReadTests.AssertProblemAsync(blockedRename, 409, "project_archived");
             using var archived = await firstBrowser.GetAsync(created.Headers.Location, token);
             Assert.That(archived.StatusCode, Is.EqualTo(HttpStatusCode.OK));
             using var archivedJson = JsonDocument.Parse(await archived.Content.ReadAsStringAsync(token));
@@ -398,6 +407,19 @@ public sealed class SessionTests
             Assert.That(otherPage.Ids, Is.EqualTo(new[] { otherProject.Id }));
             Assert.That(otherPage.Cursor, Is.Null);
             await ReportProjectReadPlansAsync(connection, firstId, expectedTime, orderedIds[0], token);
+            using var restore = await firstBrowser.PostAsync(path + "/restore", null, token);
+            await ProjectMutationTests.CheckDetailsAsync(restore, renamed, null, firstProject.Id, expectedTime);
+            using var repeatedRestore = await firstBrowser.PostAsync(path + "/restore", null, token);
+            await ProjectMutationTests.CheckDetailsAsync(repeatedRestore, renamed, null, firstProject.Id, expectedTime);
+            Assert.That((await ProjectReadTests.ReadPageAsync(firstBrowser, managed + "&state=active")).Ids,
+                Is.EqualTo(orderedIds));
+            Assert.That((await ProjectReadTests.ReadPageAsync(firstBrowser, managed + "&state=archived")).Ids, Is.Empty);
+            await using var freshScope = app.Services.CreateAsyncScope();
+            var fresh = freshScope.ServiceProvider.GetRequiredService<BolaDbContext>();
+            var archiveKey = firstProject.Id.ToByteArray(bigEndian: true);
+            var restored = await fresh.Projects.AsNoTracking().SingleAsync(row => row.ProjectId == archiveKey, token);
+            Assert.That((restored.OwnerUserId, restored.Name, restored.CreatedAt, restored.ArchivedAt),
+                Is.EqualTo((firstId, renamed, expectedTime, (DateTime?)null)));
         }
         finally
         {

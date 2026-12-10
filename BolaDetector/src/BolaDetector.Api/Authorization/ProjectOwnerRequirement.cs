@@ -18,7 +18,8 @@ internal sealed record ProjectDetailsAccess(Guid Id, CancellationToken Token) : 
 public enum ProjectAccessOperation
 {
     Read = 1,
-    Append = 2
+    Append = 2,
+    ChangeLifecycle = 3
 }
 
 internal sealed class ProjectOwnerHandler(CurrentPlatformUser currentUser, IProjectAccessReader projects, IManagedProjectReader managedProjects)
@@ -28,7 +29,7 @@ internal sealed class ProjectOwnerHandler(CurrentPlatformUser currentUser, IProj
         ProjectOwnerRequirement requirement, ProjectAccess resource)
     {
         if (resource.ProjectId == Guid.Empty ||
-            resource.Operation is not (ProjectAccessOperation.Read or ProjectAccessOperation.Append) ||
+            resource.Operation is not (ProjectAccessOperation.Read or ProjectAccessOperation.Append or ProjectAccessOperation.ChangeLifecycle) ||
             context.User.Identity?.AuthenticationType != IdentityConstants.ApplicationScheme ||
             currentUser.ResolveId(context.User) is not { } ownerId)
         {
@@ -39,7 +40,7 @@ internal sealed class ProjectOwnerHandler(CurrentPlatformUser currentUser, IProj
         {
             var details = await managedProjects.FindDetailsAsync(ownerId, resource.ProjectId, resource.CancellationToken);
             if (details?.Id == resource.ProjectId &&
-                (resource.Operation == ProjectAccessOperation.Read || details.ArchivedAt is null))
+                (resource.Operation != ProjectAccessOperation.Append || details.ArchivedAt is null))
             {
                 detailsAccess.Details = details;
                 context.Succeed(requirement);
@@ -50,7 +51,7 @@ internal sealed class ProjectOwnerHandler(CurrentPlatformUser currentUser, IProj
 
         var project = await projects.FindOwnedAsync(ownerId, resource.ProjectId, resource.CancellationToken);
         if (project?.ProjectId == resource.ProjectId &&
-            (resource.Operation == ProjectAccessOperation.Read || !project.IsArchived))
+            (resource.Operation != ProjectAccessOperation.Append || !project.IsArchived))
         {
             context.Succeed(requirement);
         }

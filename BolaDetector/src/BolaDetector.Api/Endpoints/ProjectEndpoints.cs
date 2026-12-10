@@ -17,6 +17,9 @@ public static class ProjectEndpoints
         projects.MapGet("", ReadProjectsAsync);
         projects.MapPost("", ProjectCreationEndpoint.CreateAsync);
         projects.MapGet("/{projectId}", ReadDetailsAsync).WithName(DetailsRoute);
+        projects.MapPatch("/{projectId}", ProjectMutationEndpoints.RenameAsync);
+        projects.MapPost("/{projectId}/archive", ProjectMutationEndpoints.ArchiveAsync);
+        projects.MapPost("/{projectId}/restore", ProjectMutationEndpoints.RestoreAsync);
         return endpoints;
     }
 
@@ -53,7 +56,7 @@ public static class ProjectEndpoints
             return Results.Challenge(authenticationSchemes: [IdentityConstants.ApplicationScheme]);
         }
 
-        if (projectId.Length == 36 && Guid.TryParseExact(projectId, "D", out var id) && id != Guid.Empty)
+        if (TryParseId(projectId, out var id))
         {
             var resource = new ProjectDetailsAccess(id, cancellationToken);
             var decision = await authorization.AuthorizeAsync(context.User, resource, new ProjectOwnerRequirement());
@@ -63,8 +66,13 @@ public static class ProjectEndpoints
             }
         }
 
-        return AuthenticationHttp.Problem(404, "project_not_found", "Project not found.");
+        return NotFound();
     }
+
+    internal static bool TryParseId(string value, out Guid id) =>
+        Guid.TryParseExact(value, "D", out id) && value.Length == 36 && id != Guid.Empty;
+
+    internal static IResult NotFound() => AuthenticationHttp.Problem(404, "project_not_found", "Project not found.");
 
     private sealed record ProjectPageResponse(IReadOnlyList<ProjectDetailsResponse> Items, string? NextCursor);
 }

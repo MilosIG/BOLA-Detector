@@ -19,8 +19,8 @@ internal sealed class EfPreparedReportPersistence(
         try
         {
             await using var context = await contexts.CreateDbContextAsync(cancellationToken);
-            await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-            await RequireOwnerAsync(context, projectKey, trustedOwnerId, cancellationToken);
+            await using var transaction = await ProjectRowLock.BeginAsync(context, cancellationToken);
+            await ProjectRowLock.RequireActiveOwnerAsync(context, projectKey, trustedOwnerId, cancellationToken);
             var previous = await FindReceiptAsync(context, projectKey, report, cancellationToken);
             if (previous is not null)
             {
@@ -43,7 +43,8 @@ internal sealed class EfPreparedReportPersistence(
         {
             // The failed transaction and its change tracker are disposed before reading the winner.
             await using var context = await contexts.CreateDbContextAsync(cancellationToken);
-            await RequireOwnerAsync(context, projectKey, trustedOwnerId, cancellationToken);
+            await using var transaction = await ProjectRowLock.BeginAsync(context, cancellationToken);
+            await ProjectRowLock.RequireActiveOwnerAsync(context, projectKey, trustedOwnerId, cancellationToken);
             var previous = await FindReceiptAsync(context, projectKey, report, cancellationToken);
             if (previous is not null)
             {

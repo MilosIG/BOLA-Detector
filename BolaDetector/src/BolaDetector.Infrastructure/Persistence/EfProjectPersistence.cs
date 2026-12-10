@@ -85,8 +85,8 @@ internal sealed class EfProjectPersistence(IDbContextFactory<BolaDbContext> cont
         }
 
         await using var context = await contexts.CreateDbContextAsync(cancellationToken);
-        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-        await RequireOwnerAsync(context, key, trustedOwnerId, cancellationToken);
+        await using var transaction = await ProjectRowLock.BeginAsync(context, cancellationToken);
+        await ProjectRowLock.RequireActiveOwnerAsync(context, key, trustedOwnerId, cancellationToken);
         context.Add(configuration);
         await context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);

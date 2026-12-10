@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using System.Text.Json;
-using Microsoft.EntityFrameworkCore;
 
 namespace BolaDetector.Infrastructure.Persistence;
 
@@ -32,14 +31,4 @@ internal static class PreparedPersistenceInput
 
     internal static ImmutableArray<T> Initialized<T>(ImmutableArray<T> value) =>
         !value.IsDefault ? value : throw new ArgumentException("Persistence collections must be initialized.");
-
-    internal static async Task RequireOwnerAsync(BolaDbContext context, byte[] projectId, string ownerId, CancellationToken cancellationToken)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
-        if (!await context.Projects.AnyAsync(project =>
-            project.ProjectId == projectId && project.OwnerUserId == ownerId && project.ArchivedAt == null, cancellationToken))
-        {
-            throw new UnauthorizedAccessException("The active project is unavailable in the caller's scope.");
-        }
-    }
 }

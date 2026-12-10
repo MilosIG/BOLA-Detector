@@ -18,7 +18,7 @@ using NUnit.Framework;
 namespace BolaDetector.IntegrationTests;
 
 [TestFixture]
-public sealed class MySqlPersistenceTests
+public sealed partial class MySqlPersistenceTests
 {
     private static readonly DateTime Timestamp = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddTicks(1234560);
 
@@ -145,13 +145,31 @@ public sealed class MySqlPersistenceTests
             Assert.That(savedReports.Select(row => row.IngestionKey), Is.EquivalentTo(new[] { historical.IngestionKey, "Race", lowerCase.IngestionKey }));
             Assert.That(await readBack.Set<DetectionReportEntity>().CountAsync(row => row.ProjectId == otherKey, token), Is.EqualTo(1));
 
-            Assert.That(await readBack.Projects.Where(row => row.ProjectId == key && row.OwnerUserId == owner)
-                .ExecuteUpdateAsync(update => update.SetProperty(row => row.ArchivedAt, Timestamp), token), Is.EqualTo(1));
+            var lifecycle = scope.ServiceProvider.GetRequiredService<IProjectLifecyclePersistence>();
+            Assert.That((await lifecycle.ArchiveAsync(otherOwner, project, token)).Status, Is.EqualTo(ProjectChangeStatus.Missing));
+            Assert.That((await lifecycle.ArchiveAsync(owner, project, token)).Status, Is.EqualTo(ProjectChangeStatus.Updated));
             Assert.That(await ProjectAuthorizationTests.IsAllowedAsync(scope.ServiceProvider, owner, project, token: token), Is.True);
             Assert.That(await ProjectAuthorizationTests.IsAllowedAsync(scope.ServiceProvider, owner, project,
                 ProjectAccessOperation.Append, token), Is.False);
             Assert.ThrowsAsync<UnauthorizedAccessException>(() => projectStore.AppendVersionsAsync(owner, project, versions, token));
             Assert.ThrowsAsync<UnauthorizedAccessException>(() => reports.AppendAsync(owner, project, historical, token));
+            await VerifyGraphAsync(factory, key, historical, bytes, token, archived: true);
+            Assert.That((await lifecycle.RestoreAsync(owner, project, token)).Status, Is.EqualTo(ProjectChangeStatus.Updated));
+            await VerifyGraphAsync(factory, key, historical, bytes, token);
+            Assert.That((await reports.AppendAsync(owner, project, historical, token)).Status, Is.EqualTo(ReportReceiptStatus.Existing));
+            var afterRestore = EmptyReport("AfterRestore");
+            Assert.That((await reports.AppendAsync(owner, project, afterRestore, token)).Status, Is.EqualTo(ReportReceiptStatus.Created));
+            await projectStore.AppendVersionsAsync(owner, project, versions with
+            {
+                Version = 2,
+                SpecificationFormat = null,
+                Specification = [],
+                ModelJson = "{\"kind\":\"restored-model\"}",
+                ConfigurationJson = "{\"kind\":\"restored-configuration\"}"
+            }, token);
+            await using var restored = await factory.CreateDbContextAsync(token);
+            Assert.That(await restored.Set<DetectionConfigurationVersionEntity>()
+                .AnyAsync(row => row.ProjectId == key && row.VersionNo == 2, token), Is.True);
         }
         finally
         {
@@ -224,21 +242,30 @@ public sealed class MySqlPersistenceTests
     private static ImmutableArray<byte> Digest(string label) => [.. SHA256.HashData(Encoding.UTF8.GetBytes(label))];
 
     private static async Task VerifyGraphAsync(IDbContextFactory<BolaDbContext> factory, byte[] key,
-        PreparedHistoricalReport expected, ImmutableArray<byte> specification, CancellationToken token)
+        PreparedHistoricalReport expected, ImmutableArray<byte> specification, CancellationToken token, bool archived = false)
     {
         await using var db = await factory.CreateDbContextAsync(token);
         var project = await db.Projects.AsNoTracking().SingleAsync(row => row.ProjectId == key, token);
-        var openApi = await db.Set<OpenapiSpecificationVersionEntity>().AsNoTracking().SingleAsync(row => row.ProjectId == key, token);
-        var model = await db.Set<AuthorizationModelVersionEntity>().AsNoTracking().SingleAsync(row => row.ProjectId == key, token);
-        var configuration = await db.Set<DetectionConfigurationVersionEntity>().AsNoTracking().SingleAsync(row => row.ProjectId == key, token);
-        var run = await db.Set<DetectionRunEntity>().AsNoTracking().SingleAsync(row => row.ProjectId == key, token);
-        var execution = await db.Set<ScenarioExecutionEntity>().AsNoTracking().SingleAsync(row => row.ProjectId == key, token);
-        var finding = await db.Set<FindingEntity>().AsNoTracking().SingleAsync(row => row.ProjectId == key, token);
-        var lifecycle = await db.Set<RunLifecycleEntity>().AsNoTracking().SingleAsync(row => row.ProjectId == key, token);
-        var report = await db.Set<DetectionReportEntity>().AsNoTracking().SingleAsync(row => row.ProjectId == key, token);
-        var assessment = await db.Set<ReportAssessmentEntity>().AsNoTracking().SingleAsync(row => row.ProjectId == key, token);
-        var artifact = await db.Set<ReplayArtifactEntity>().AsNoTracking().SingleAsync(row => row.ProjectId == key, token);
-        var replay = await db.Set<ReportReplayResultEntity>().AsNoTracking().SingleAsync(row => row.ProjectId == key, token);
+        var runKey = expected.RunId.ToByteArray(bigEndian: true);
+        var reportKey = expected.ReportId.ToByteArray(bigEndian: true);
+        var configuration = await db.Set<DetectionConfigurationVersionEntity>().AsNoTracking()
+            .SingleAsync(row => row.ProjectId == key && row.VersionNo == expected.ConfigurationVersion, token);
+        var openApi = await db.Set<OpenapiSpecificationVersionEntity>().AsNoTracking()
+            .SingleAsync(row => row.ProjectId == key && row.VersionNo == configuration.OpenapiVersionNo, token);
+        var model = await db.Set<AuthorizationModelVersionEntity>().AsNoTracking()
+            .SingleAsync(row => row.ProjectId == key && row.VersionNo == configuration.AuthorizationVersionNo, token);
+        var run = await db.Set<DetectionRunEntity>().AsNoTracking().SingleAsync(row => row.ProjectId == key && row.RunId == runKey, token);
+        var execution = await db.Set<ScenarioExecutionEntity>().AsNoTracking().SingleAsync(row => row.ProjectId == key && row.RunId == runKey, token);
+        var finding = await db.Set<FindingEntity>().AsNoTracking().SingleAsync(row => row.ProjectId == key && row.RunId == runKey, token);
+        var lifecycle = await db.Set<RunLifecycleEntity>().AsNoTracking().SingleAsync(row => row.ProjectId == key && row.RunId == runKey, token);
+        var report = await db.Set<DetectionReportEntity>().AsNoTracking()
+            .SingleAsync(row => row.ProjectId == key && row.RunId == runKey && row.ReportId == reportKey, token);
+        var assessment = await db.Set<ReportAssessmentEntity>().AsNoTracking()
+            .SingleAsync(row => row.ProjectId == key && row.RunId == runKey && row.ReportId == reportKey, token);
+        var artifact = await db.Set<ReplayArtifactEntity>().AsNoTracking()
+            .SingleAsync(row => row.ProjectId == key && row.ArtifactId == expected.Artifacts[0].Id, token);
+        var replay = await db.Set<ReportReplayResultEntity>().AsNoTracking()
+            .SingleAsync(row => row.ProjectId == key && row.RunId == runKey && row.ReportId == reportKey, token);
         using var reportJson = JsonDocument.Parse(report.Report);
         using var modelJson = JsonDocument.Parse(model.Model);
         using var configurationJson = JsonDocument.Parse(configuration.Configuration);
@@ -247,7 +274,7 @@ public sealed class MySqlPersistenceTests
         Assert.Multiple(() =>
         {
             Assert.That(project.CreatedAt.Ticks, Is.EqualTo(Timestamp.Ticks));
-            Assert.That(project.ArchivedAt, Is.Null);
+            Assert.That(project.ArchivedAt.HasValue, Is.EqualTo(archived));
             Assert.That(openApi.Content, Is.EqualTo(specification.ToArray()));
             Assert.That(openApi.ContentSha256, Is.EqualTo(SHA256.HashData(specification.AsSpan())));
             Assert.That(modelJson.RootElement.GetProperty("kind").GetString(), Is.EqualTo("model"));
