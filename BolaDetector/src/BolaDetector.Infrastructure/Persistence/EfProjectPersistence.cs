@@ -87,6 +87,18 @@ internal sealed class EfProjectPersistence(IDbContextFactory<BolaDbContext> cont
         await using var context = await contexts.CreateDbContextAsync(cancellationToken);
         await using var transaction = await ProjectRowLock.BeginAsync(context, cancellationToken);
         await ProjectRowLock.RequireActiveOwnerAsync(context, key, trustedOwnerId, cancellationToken);
+        if (configuration.OpenapiSpecificationVersion is { } candidate &&
+            await OpenApiVersionRows.FindByDigestAsync(context, key, candidate.ContentSha256, cancellationToken) is { } existing)
+        {
+            if (!OpenApiVersionRows.Matches(existing, candidate.MediaType, candidate.Content))
+            {
+                throw new InvalidOperationException("The stored OpenAPI version has conflicting format or content.");
+            }
+
+            configuration.OpenapiSpecificationVersion = null;
+            configuration.OpenapiVersionNo = existing.VersionNo;
+        }
+
         context.Add(configuration);
         await context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);

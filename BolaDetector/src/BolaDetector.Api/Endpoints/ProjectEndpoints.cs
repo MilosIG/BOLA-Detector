@@ -20,6 +20,7 @@ public static class ProjectEndpoints
         projects.MapPatch("/{projectId}", ProjectMutationEndpoints.RenameAsync);
         projects.MapPost("/{projectId}/archive", ProjectMutationEndpoints.ArchiveAsync);
         projects.MapPost("/{projectId}/restore", ProjectMutationEndpoints.RestoreAsync);
+        projects.MapOpenApiSpecs();
         return endpoints;
     }
 

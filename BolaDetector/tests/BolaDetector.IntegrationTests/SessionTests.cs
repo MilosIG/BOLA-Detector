@@ -420,6 +420,42 @@ public sealed class SessionTests
             var restored = await fresh.Projects.AsNoTracking().SingleAsync(row => row.ProjectId == archiveKey, token);
             Assert.That((restored.OwnerUserId, restored.Name, restored.CreatedAt, restored.ArchivedAt),
                 Is.EqualTo((firstId, renamed, expectedTime, (DateTime?)null)));
+
+            var specifications = path + "/openapi-specifications";
+            var otherSpecifications = otherCreated.Headers.Location!.OriginalString + "/openapi-specifications";
+            var jsonSpec = Encoding.UTF8.GetBytes(OpenApiSpecificationTests.Json);
+            var yamlSpec = Encoding.UTF8.GetBytes("\uFEFF" + OpenApiSpecificationTests.Yaml);
+            using var jsonUpload = await OpenApiSpecificationTests.UploadAsync(firstBrowser, specifications, jsonSpec, "application/json", token);
+            await OpenApiSpecificationTests.CheckVersionAsync(jsonUpload, HttpStatusCode.Created, firstProject.Id, 1, "json", jsonSpec);
+            using var yamlUpload = await OpenApiSpecificationTests.UploadAsync(firstBrowser, specifications, yamlSpec, "application/yaml", token);
+            await OpenApiSpecificationTests.CheckVersionAsync(yamlUpload, HttpStatusCode.Created, firstProject.Id, 2, "yaml", yamlSpec);
+            using var sameBytes = await OpenApiSpecificationTests.UploadAsync(firstBrowser, specifications, jsonSpec, "application/json", token);
+            await OpenApiSpecificationTests.CheckVersionAsync(sameBytes, HttpStatusCode.OK, firstProject.Id, 1, "json", jsonSpec);
+            using var formatConflict = await OpenApiSpecificationTests.UploadAsync(firstBrowser, specifications, jsonSpec, "application/yaml", token);
+            await ProjectReadTests.AssertProblemAsync(formatConflict, 409, "version_conflict");
+            using var independent = await OpenApiSpecificationTests.UploadAsync(secondBrowser, otherSpecifications, jsonSpec, "application/json", token);
+            await OpenApiSpecificationTests.CheckVersionAsync(independent, HttpStatusCode.Created, otherProject.Id, 1, "json", jsonSpec);
+            using var foreign = await secondBrowser.GetAsync(specifications + "/1/content", token);
+            await ProjectReadTests.AssertProblemAsync(foreign, 404, "project_not_found");
+            using var foreignVersion = await secondBrowser.GetAsync(otherSpecifications + "/2", token);
+            await ProjectReadTests.AssertProblemAsync(foreignVersion, 404, "version_not_found");
+            using var specArchive = await firstBrowser.PostAsync(path + "/archive", null, token);
+            Assert.That(specArchive.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            using var archivedUpload = await OpenApiSpecificationTests.UploadAsync(firstBrowser, specifications, jsonSpec, "application/json", token);
+            await ProjectReadTests.AssertProblemAsync(archivedUpload, 409, "project_archived");
+            using var yamlDownload = await firstBrowser.GetAsync(specifications + "/2/content", token);
+            Assert.That(yamlDownload.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            Assert.That(await yamlDownload.Content.ReadAsByteArrayAsync(token), Is.EqualTo(yamlSpec));
+            using var specRestore = await firstBrowser.PostAsync(path + "/restore", null, token);
+            Assert.That(specRestore.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            var nextBytes = Encoding.UTF8.GetBytes(OpenApiSpecificationTests.Json + "\n");
+            using var afterRestore = await OpenApiSpecificationTests.UploadAsync(firstBrowser, specifications, nextBytes, "application/json", token);
+            await OpenApiSpecificationTests.CheckVersionAsync(afterRestore, HttpStatusCode.Created, firstProject.Id, 3, "json", nextBytes);
+            using var specPage = await firstBrowser.GetAsync(specifications + "?limit=1&beforeVersion=3", token);
+            Assert.That(specPage.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            using var page = JsonDocument.Parse(await specPage.Content.ReadAsStringAsync(token));
+            Assert.That(page.RootElement.GetProperty("items")[0].GetProperty("version").GetUInt32(), Is.EqualTo(2));
+            Assert.That(page.RootElement.GetProperty("nextBeforeVersion").GetUInt32(), Is.EqualTo(2));
         }
         finally
         {
@@ -431,6 +467,19 @@ public sealed class SessionTests
                 var owners = db.Users.Where(user => userNames.Contains(user.NormalizedUserName!)).Select(user => user.Id);
                 keys = await db.Projects.Where(row => owners.Contains(row.OwnerUserId)).Select(row => row.ProjectId)
                     .ToArrayAsync(cleanup.Token);
+            }
+
+            await using (var scope = app.Services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<BolaDbContext>();
+                var owners = db.Users.Where(user => userNames.Contains(user.NormalizedUserName!)).Select(user => user.Id);
+                var ownedKeys = db.Projects.Where(row => owners.Contains(row.OwnerUserId)).Select(row => row.ProjectId);
+                foreach (var key in keys)
+                {
+                    await db.Set<BolaDetector.Infrastructure.Persistence.OpenapiSpecificationVersionEntity>()
+                        .Where(row => row.ProjectId == key && ownedKeys.Contains(row.ProjectId))
+                        .ExecuteDeleteAsync(cleanup.Token);
+                }
             }
 
             await CleanupAsync(app, userNames, keys, cleanup.Token);

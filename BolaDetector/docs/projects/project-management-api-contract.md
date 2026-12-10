@@ -1,6 +1,6 @@
 # Project management HTTP contract
 
-The legacy and managed collection views, project creation and details, rename, archive and restore are implemented. The version routes below are proposed. The [authorization matrix](project-management-authorization-matrix.md) defines the lifecycle decisions and the [architecture](project-management-architecture.md) defines the storage boundaries.
+The project routes and OpenAPI specification version routes are implemented. Authorization model and detection configuration version routes remain proposed. The [authorization matrix](project-management-authorization-matrix.md) defines the lifecycle decisions and the [architecture](project-management-architecture.md) defines the storage boundaries.
 
 ## Common rules
 
@@ -68,3 +68,5 @@ The paths below are relative to `/api/projects/{projectId}`. Version reads admit
 Every version summary has `projectId`, `version`, `createdAt` and the persisted `contentSha256` as 64 lowercase hexadecimal digits. `SpecificationVersion` adds `format` and `contentLength`. `ModelVersion` adds `schemaVersion`. `ConfigurationVersion` adds `schemaVersion`, `authorizationModelVersion` and nullable `openApiSpecificationVersion`. Lists and POST receipts carry summary fields only. JSON item responses include the relevant stored object, omitting secrets and internal provenance. The stored JSON digest is an admission identifier and is not promised to match JSON reserialized for download.
 
 Version collections use `limit` of 1–100 (default 25) and optional positive `beforeVersion` as an exclusive boundary, with version descending. Return `{"items":[...],"nextBeforeVersion":null}` with the last returned version as the next boundary when another row exists. No lists include the binary or JSON content body. Owner checks and child reads apply the actual project ID and version together. No route downloads or runs anything from a source named inside a specification, model or configuration.
+
+OpenAPI duplicates require matching bytes and the stored format. The digest is over the complete admitted byte sequence, including any UTF-8 BOM. A digest match with inconsistent bytes or a different format returns `409 version_conflict`. Upload diagnostics expose bounded error codes without submitted text. [OpenAPI specification implementation](../implementation-v10-4-5-openapi-specification-management.md)

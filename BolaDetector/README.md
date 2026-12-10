@@ -473,6 +473,8 @@ Prijava i odjava koriste Identity kolačić i antiforgery token preko HTTPS-a. [
 
 Vlasnik može preimenovati aktivan projekt te arhivirati ili vratiti svoj projekt. Promjene i postojeći upisi koji zahtijevaju aktivan projekt koriste isti zaključani red u MySQL transakciji. [Ugovor i provjera promjena projekta](docs/implementation-v10-4-4-project-update-and-archiving.md)
 
+Vlasnik može učitati OpenAPI 3.0.x specifikaciju u JSON ili YAML formatu, pregledati verzije i preuzeti izvorni sadržaj. Arhivirani projekti dopuštaju čitanje postojećih verzija. [Ugovor i provjera upravljanja OpenAPI specifikacijama](docs/implementation-v10-4-5-openapi-specification-management.md)
+
 Git pravila isključuju lokalni direktorij baze i uobičajene formate skripti, dumpova i datoteka baze. Provjeri sadržaj pripremljen za commit jer pravila ignorišu nove datoteke prema putanji i nazivu, a Git i dalje pamti ranije praćene datoteke.
 
 Compose definiše bazu, glavni API i testni API. EF Core mapiranja aplikacionih tabela nalaze se u Infrastructure sloju. [Postupak za Database First reverse engineering](docs/implementation-v10-2-8-ef-core-reverse-engineering.md) opisuje kako ponoviti generisanje u izolovanom direktoriju. Za pokretanje React šablona koristi `cd src/BolaDetector.Web`, `npm install` i `npm run dev`.

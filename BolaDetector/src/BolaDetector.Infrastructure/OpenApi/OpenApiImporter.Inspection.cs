@@ -10,7 +10,14 @@ public sealed partial class OpenApiImporter
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
-    public OpenApiInspectionResult Inspect(string document, OpenApiDocumentFormat format, CancellationToken cancellationToken = default)
+    public OpenApiInspectionResult Inspect(string document, OpenApiDocumentFormat format, CancellationToken cancellationToken = default) =>
+        InspectCore(document, format, checkUploadContent: false, cancellationToken);
+
+    public OpenApiInspectionResult InspectUpload(string document, OpenApiDocumentFormat format, CancellationToken cancellationToken) =>
+        InspectCore(document, format, checkUploadContent: true, cancellationToken);
+
+    private static OpenApiInspectionResult InspectCore(string document, OpenApiDocumentFormat format, bool checkUploadContent,
+        CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!Enum.IsDefined(format))
@@ -31,6 +38,8 @@ public sealed partial class OpenApiImporter
         var root = OpenApiInputDocument.Load(document, format, diagnostics, cancellationToken);
         if (root is null)
             return Result(null, diagnostics);
+        if (checkUploadContent && OpenApiUploadAdmission.ContainsSensitiveContent(root, cancellationToken))
+            return Failure("OA_SENSITIVE_CONTENT", "Remove credential values and private content before uploading.");
         OpenApiInputDocument.Validate(root, diagnostics, cancellationToken);
         if (diagnostics.Count != 0)
             return Result(null, diagnostics);
