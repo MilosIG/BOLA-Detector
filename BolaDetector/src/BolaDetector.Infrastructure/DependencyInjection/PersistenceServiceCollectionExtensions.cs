@@ -25,6 +25,7 @@ public static class PersistenceServiceCollectionExtensions
         services.AddScoped<IProjectPersistence, EfProjectPersistence>();
         services.AddScoped<IProjectLifecyclePersistence, EfProjectLifecyclePersistence>();
         services.AddScoped<IOpenApiSpecificationStore, EfOpenApiSpecificationStore>();
+        services.AddScoped<IAuthorizationModelStore, EfAuthorizationModelStore>();
         services.AddScoped<IPreparedReportPersistence, EfPreparedReportPersistence>();
         services.TryAddSingleton<ValidateRecordedEvidenceArtifact>();
         return services;

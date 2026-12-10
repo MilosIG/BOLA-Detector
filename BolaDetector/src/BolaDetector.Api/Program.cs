@@ -18,6 +18,8 @@ builder.Services.AddScoped<CreateProject>();
 builder.Services.AddScoped<ChangeProject>();
 builder.Services.AddScoped<ReadManagedProjects>();
 builder.Services.AddScoped<ManageOpenApiSpecifications>();
+builder.Services.AddScoped<ManageAuthorizationModels>();
+builder.Services.AddSingleton<IAuthorizationModelParser, JsonAuthorizationModelParser>();
 builder.Services.AddPlatformSessions();
 builder.Services.AddPlatformRegistration();
 builder.Services.AddSingleton<IAuthorizationOracle, AuthorizationOracle>();

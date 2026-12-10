@@ -87,6 +87,17 @@ internal sealed class EfProjectPersistence(IDbContextFactory<BolaDbContext> cont
         await using var context = await contexts.CreateDbContextAsync(cancellationToken);
         await using var transaction = await ProjectRowLock.BeginAsync(context, cancellationToken);
         await ProjectRowLock.RequireActiveOwnerAsync(context, key, trustedOwnerId, cancellationToken);
+        if (await AuthorizationModelRows.FindAsync(context, key, model.SchemaVersion, model.ContentSha256, cancellationToken) is { } storedModel)
+        {
+            if (!AuthorizationModelRows.Matches(storedModel.Model, model.Model))
+            {
+                throw new InvalidOperationException("The stored authorization model has conflicting content.");
+            }
+
+            configuration.AuthorizationModelVersion = null!;
+            configuration.AuthorizationVersionNo = storedModel.VersionNo;
+        }
+
         if (configuration.OpenapiSpecificationVersion is { } candidate &&
             await OpenApiVersionRows.FindByDigestAsync(context, key, candidate.ContentSha256, cancellationToken) is { } existing)
         {

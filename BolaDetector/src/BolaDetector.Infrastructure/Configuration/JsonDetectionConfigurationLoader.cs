@@ -45,7 +45,11 @@ public sealed class JsonDetectionConfigurationLoader : IDetectionConfigurationLo
             throw Invalid("CFG_EMPTY_FILE", "$", "The configuration file is empty.");
 
         using var document = Parse(text);
-        var root = document.RootElement;
+        return ParseObject(document.RootElement, DetectionJson.CreateOptions());
+    }
+
+    internal static DetectionConfiguration ParseObject(JsonElement root, JsonSerializerOptions options)
+    {
         if (root.ValueKind != JsonValueKind.Object)
             throw Invalid("CFG_INVALID_TYPE", "$", "The configuration root must be a JSON object.");
 
@@ -58,7 +62,7 @@ public sealed class JsonDetectionConfigurationLoader : IDetectionConfigurationLo
 
         try
         {
-            return root.Deserialize<DetectionConfiguration>(DetectionJson.CreateOptions())
+            return root.Deserialize<DetectionConfiguration>(options)
                 ?? throw Invalid("CFG_INVALID_TYPE", "$", "The configuration root must produce a configuration object.");
         }
         catch (JsonException error)

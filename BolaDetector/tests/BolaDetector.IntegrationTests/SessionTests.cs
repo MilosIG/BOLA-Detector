@@ -456,6 +456,39 @@ public sealed class SessionTests
             using var page = JsonDocument.Parse(await specPage.Content.ReadAsStringAsync(token));
             Assert.That(page.RootElement.GetProperty("items")[0].GetProperty("version").GetUInt32(), Is.EqualTo(2));
             Assert.That(page.RootElement.GetProperty("nextBeforeVersion").GetUInt32(), Is.EqualTo(2));
+
+            var modelPath = path + "/authorization-models";
+            var otherModelPath = otherCreated.Headers.Location!.OriginalString + "/authorization-models";
+            var modelJson = AuthorizationModelApiTests.Envelope(AuthorizationModelApiTests.Json);
+            using var model = await AuthorizationModelApiTests.SubmitAsync(firstBrowser, modelPath, modelJson, token: token);
+            Assert.That(model.StatusCode, Is.EqualTo(HttpStatusCode.Created));
+            Assert.That(model.Headers.Location?.OriginalString, Is.EqualTo(modelPath + "/1"));
+            using var sameModel = await AuthorizationModelApiTests.SubmitAsync(firstBrowser, modelPath, modelJson, token: token);
+            Assert.That(sameModel.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            using var otherModel = await AuthorizationModelApiTests.SubmitAsync(secondBrowser, otherModelPath, modelJson, token: token);
+            Assert.That(otherModel.StatusCode, Is.EqualTo(HttpStatusCode.Created));
+            Assert.That(otherModel.Headers.Location?.OriginalString, Is.EqualTo(otherModelPath + "/1"));
+            using var foreignModel = await secondBrowser.GetAsync(model.Headers.Location, token);
+            await ProjectReadTests.AssertProblemAsync(foreignModel, 404, "project_not_found");
+            using var modelArchive = await firstBrowser.PostAsync(path + "/archive", null, token);
+            Assert.That(modelArchive.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            using var archivedDuplicate = await AuthorizationModelApiTests.SubmitAsync(firstBrowser, modelPath, modelJson, token: token);
+            await ProjectReadTests.AssertProblemAsync(archivedDuplicate, 409, "project_archived");
+            using var modelHistory = await firstBrowser.GetAsync(model.Headers.Location, token);
+            Assert.That(modelHistory.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            using var historicalModel = JsonDocument.Parse(await modelHistory.Content.ReadAsStringAsync(token));
+            Assert.That(historicalModel.RootElement.GetProperty("model").GetProperty("rules")[0].GetProperty("requireOwner").GetBoolean(), Is.True);
+            using var modelRestore = await firstBrowser.PostAsync(path + "/restore", null, token);
+            Assert.That(modelRestore.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            var nextModel = AuthorizationModelApiTests.Envelope(
+                AuthorizationModelApiTests.Json.Replace("\"member\"", "\"viewer\"", StringComparison.Ordinal));
+            using var afterModelRestore = await AuthorizationModelApiTests.SubmitAsync(firstBrowser, modelPath, nextModel, token: token);
+            Assert.That(afterModelRestore.StatusCode, Is.EqualTo(HttpStatusCode.Created));
+            Assert.That(afterModelRestore.Headers.Location?.OriginalString, Is.EqualTo(modelPath + "/2"));
+            using var models = await firstBrowser.GetAsync(modelPath + "?limit=1", token);
+            Assert.That(models.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            using var modelPage = JsonDocument.Parse(await models.Content.ReadAsStringAsync(token));
+            Assert.That(modelPage.RootElement.GetProperty("nextBeforeVersion").GetUInt32(), Is.EqualTo(2));
         }
         finally
         {
@@ -477,6 +510,9 @@ public sealed class SessionTests
                 foreach (var key in keys)
                 {
                     await db.Set<BolaDetector.Infrastructure.Persistence.OpenapiSpecificationVersionEntity>()
+                        .Where(row => row.ProjectId == key && ownedKeys.Contains(row.ProjectId))
+                        .ExecuteDeleteAsync(cleanup.Token);
+                    await db.Set<BolaDetector.Infrastructure.Persistence.AuthorizationModelVersionEntity>()
                         .Where(row => row.ProjectId == key && ownedKeys.Contains(row.ProjectId))
                         .ExecuteDeleteAsync(cleanup.Token);
                 }

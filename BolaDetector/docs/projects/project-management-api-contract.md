@@ -1,6 +1,6 @@
 # Project management HTTP contract
 
-The project routes and OpenAPI specification version routes are implemented. Authorization model and detection configuration version routes remain proposed. The [authorization matrix](project-management-authorization-matrix.md) defines the lifecycle decisions and the [architecture](project-management-architecture.md) defines the storage boundaries.
+The project routes, OpenAPI specification versions and authorization model versions are implemented. Detection configuration version routes remain proposed. The [authorization matrix](project-management-authorization-matrix.md) defines the lifecycle decisions and the [architecture](project-management-architecture.md) defines the storage boundaries.
 
 ## Common rules
 
@@ -59,7 +59,7 @@ The paths below are relative to `/api/projects/{projectId}`. Version reads admit
 | `POST /openapi-specifications` | Raw UTF-8 bytes with `application/json` or `application/yaml`, 1–1,048,576 bytes. Validate the supported OpenAPI profile and the upload admission rules. The server maps the media type to the stored token and allocates a version. | `201` with `SpecificationVersion` and metadata location, or `200` with the existing matching version for a verified duplicate. |
 | `GET /openapi-specifications`, `GET /openapi-specifications/{version}` | No body. Collection takes bounded version paging. | `200` with a page of `SpecificationVersion` or a single `SpecificationVersion`. |
 | `GET /openapi-specifications/{version}/content` | No body. | `200` with exact admitted bytes using the accepted content type, `Content-Disposition: attachment` with a server-derived filename and `X-Content-Type-Options: nosniff`. No client filename is stored. |
-| `POST /authorization-models` | `{"schemaVersion":1,"model":{...}}` illustrates the envelope. Accept only a supported schema number and model object. The model uses the existing policy vocabulary and must pass semantic admission. The first actual schema number and encoding are fixed in 10.4.6. | `201` with `ModelVersion` and item location or `200` with the verified existing version. |
+| `POST /authorization-models` | `{"schemaVersion":1,"model":{...}}`. The model uses the existing detection model JSON vocabulary and must pass structural and semantic admission. | `201` with `ModelVersion` and item location or `200` with the verified existing version. |
 | `POST /authorization-models/validate` | Same envelope as creation. Validate the current scope and model without making any persistence write or allocating a version. | `200` with `{"valid":true}` for accepted input. Invalid content uses the common `422` envelope. |
 | `GET /authorization-models`, `GET /authorization-models/{version}` | No body. Collection takes bounded version paging. | `200` with a page of summaries or a single `ModelVersion` with `model`. |
 | `POST /detection-configurations` | `{"schemaVersion":1,"authorizationModelVersion":3,"openApiSpecificationVersion":null,"configuration":{...}}` illustrates the envelope. Require both reference properties and permit explicit null for OpenAPI. Resolve dependencies within the project before admission and recheck inside the transaction. | `201` with `ConfigurationVersion` and item location or `200` with the verified existing version. |

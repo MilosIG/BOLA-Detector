@@ -21,6 +21,7 @@ public static class ProjectEndpoints
         projects.MapPost("/{projectId}/archive", ProjectMutationEndpoints.ArchiveAsync);
         projects.MapPost("/{projectId}/restore", ProjectMutationEndpoints.RestoreAsync);
         projects.MapOpenApiSpecs();
+        projects.MapAuthorizationModels();
         return endpoints;
     }
 
