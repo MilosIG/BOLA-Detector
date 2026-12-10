@@ -1,5 +1,7 @@
 # Platform authentication security audit
 
+Phase 10.3.5 adds reusable project authorization based on persisted ownership and archive state. The collection retains its owner predicate, and persistence rechecks ownership for writes. Individual resource HTTP responses and timing checks remain future work. [Resource-based authorization implementation and verification](../implementation-v10-3-5-resource-based-authorization.md)
+
 Phase 10.3.4 adds a cookie-authenticated `GET /api/auth/me` with a three-field response and `Cache-Control: no-store`. The shared API resolver obtains the project owner and current-user ID from the configured Identity claim. The endpoint rechecks account existence on each call. Stamp changes still take effect at the periodic check. [Current user implementation and verification](../implementation-v10-3-4-current-user-management.md)
 
 Phase 10.3.3 replaces the transitional authentication handler with the Identity application cookie, implements antiforgery-protected login and logout, and adds lockout, throttling and persistent key-ring configuration. See the [implementation and verification record](../implementation-v10-3-3-login-and-session-management.md) for the current controls and deployment limitations.

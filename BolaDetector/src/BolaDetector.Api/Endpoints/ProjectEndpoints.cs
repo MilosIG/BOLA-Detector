@@ -15,7 +15,7 @@ public static class ProjectEndpoints
             var ownerId = currentUser.ResolveId(principal);
             if (ownerId is null)
             {
-                return Results.Forbid();
+                return Results.Challenge(authenticationSchemes: [IdentityConstants.ApplicationScheme]);
             }
 
             return Results.Ok(await projects.ReadAsync(ownerId, ct));

@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using BolaDetector.Api.Authorization;
 using BolaDetector.Application;
 using BolaDetector.Domain;
 using BolaDetector.Engine;
@@ -41,11 +42,8 @@ public sealed class MySqlPersistenceTests
         Assert.That(connection.ServerVersion, Does.StartWith("8.4.13"));
         var baseline = await SnapshotDatabaseAsync(connection, token);
 
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddBolaPersistence(settings.ConnectionString);
-        await using var provider = services.BuildServiceProvider(validateScopes: true);
-        await using var scope = provider.CreateAsyncScope();
+        await using var platform = RegistrationTests.CreatePlatformFactory(settings.ConnectionString);
+        await using var scope = platform.Services.CreateAsyncScope();
         var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<BolaDbContext>>();
         var projectStore = scope.ServiceProvider.GetRequiredService<IProjectPersistence>();
         var reports = scope.ServiceProvider.GetRequiredService<IPreparedReportPersistence>();
@@ -60,7 +58,9 @@ public sealed class MySqlPersistenceTests
         {
             Assert.That(await fixture.Users.AnyAsync(row => row.Id == owner || row.Id == otherOwner, token), Is.False);
             Assert.That(await fixture.Projects.AnyAsync(row => row.ProjectId == key || row.ProjectId == otherKey, token), Is.False);
-            fixture.Users.AddRange(new IdentityUser { Id = owner }, new IdentityUser { Id = otherOwner });
+            fixture.Users.AddRange(
+                new IdentityUser(owner) { Id = owner, NormalizedUserName = owner.ToUpperInvariant() },
+                new IdentityUser(otherOwner) { Id = otherOwner, NormalizedUserName = otherOwner.ToUpperInvariant() });
             await fixture.SaveChangesAsync(token);
         }
 
@@ -68,9 +68,23 @@ public sealed class MySqlPersistenceTests
         {
             await projectStore.CreateAsync(owner, project, "Persistence fixture", Timestamp, token);
             await projectStore.CreateAsync(otherOwner, otherProject, "Independent fixture", Timestamp, token);
+            var principalFactory = scope.ServiceProvider.GetRequiredService<IUserClaimsPrincipalFactory<IdentityUser>>();
+            await using (var accounts = await factory.CreateDbContextAsync(token))
+            {
+                var actualOwner = await accounts.Users.AsNoTracking().SingleAsync(row => row.Id == owner, token);
+                var actualOther = await accounts.Users.AsNoTracking().SingleAsync(row => row.Id == otherOwner, token);
+                var access = new ProjectAccess(project, ProjectAccessOperation.Read, token);
+                Assert.That(await ProjectAuthorizationTests.IsAllowedAsync(scope.ServiceProvider,
+                    await principalFactory.CreateAsync(actualOwner), access), Is.True);
+                Assert.That(await ProjectAuthorizationTests.IsAllowedAsync(scope.ServiceProvider,
+                    await principalFactory.CreateAsync(actualOther), access), Is.False);
+            }
+
+            Assert.That(await ProjectAuthorizationTests.IsAllowedAsync(scope.ServiceProvider, owner, Guid.NewGuid(), token: token), Is.False);
             ImmutableArray<byte> bytes = [.. Encoding.UTF8.GetBytes("{\"openapi\":\"3.0.0\"}")];
-            await projectStore.AppendVersionsAsync(owner, project,
-                new(1, "json", bytes, 1, "{\"kind\":\"model\"}", 1, "{\"kind\":\"configuration\"}", Timestamp), token);
+            var versions = new PreparedProjectVersions(1, "json", bytes, 1, "{\"kind\":\"model\"}", 1, "{\"kind\":\"configuration\"}", Timestamp);
+            await projectStore.AppendVersionsAsync(owner, project, versions, token);
+            Assert.ThrowsAsync<UnauthorizedAccessException>(() => projectStore.AppendVersionsAsync(otherOwner, project, versions, token));
 
             var historical = Fixture();
             var created = await reports.AppendAsync(owner, project, historical, token);
@@ -115,6 +129,14 @@ public sealed class MySqlPersistenceTests
                 Is.EquivalentTo(new[] { historical.RunId, receipts[0].RunId!.Value, lowerCase.RunId }));
             Assert.That(savedReports.Select(row => row.IngestionKey), Is.EquivalentTo(new[] { historical.IngestionKey, "Race", lowerCase.IngestionKey }));
             Assert.That(await readBack.Set<DetectionReportEntity>().CountAsync(row => row.ProjectId == otherKey, token), Is.EqualTo(1));
+
+            Assert.That(await readBack.Projects.Where(row => row.ProjectId == key && row.OwnerUserId == owner)
+                .ExecuteUpdateAsync(update => update.SetProperty(row => row.ArchivedAt, Timestamp), token), Is.EqualTo(1));
+            Assert.That(await ProjectAuthorizationTests.IsAllowedAsync(scope.ServiceProvider, owner, project, token: token), Is.True);
+            Assert.That(await ProjectAuthorizationTests.IsAllowedAsync(scope.ServiceProvider, owner, project,
+                ProjectAccessOperation.Append, token), Is.False);
+            Assert.ThrowsAsync<UnauthorizedAccessException>(() => projectStore.AppendVersionsAsync(owner, project, versions, token));
+            Assert.ThrowsAsync<UnauthorizedAccessException>(() => reports.AppendAsync(owner, project, historical, token));
         }
         finally
         {
@@ -140,7 +162,7 @@ public sealed class MySqlPersistenceTests
 
             using var verifyCleanup = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             Assert.That(await SnapshotDatabaseAsync(connection, verifyCleanup.Token), Is.EqualTo(baseline));
-            TestContext.Progress.WriteLine("MySQL persistence fixture cleanup verified for both projects and users; all 19 table definitions match.");
+            TestContext.Progress.WriteLine("MySQL fixture cleanup verified for both projects and users. All 19 table definitions and row counts match.");
         }
     }
 
@@ -263,8 +285,9 @@ public sealed class MySqlPersistenceTests
         await project.ExecuteDeleteAsync(token);
         await db.Users.Where(row => row.Id == owner).ExecuteDeleteAsync(token);
         await transaction.CommitAsync(token);
-        Assert.That(await project.AnyAsync(token), Is.False);
-        Assert.That(await db.Users.AnyAsync(row => row.Id == owner, token), Is.False);
+        await using var verified = await factory.CreateDbContextAsync(token);
+        Assert.That(await verified.Projects.AnyAsync(row => row.ProjectId == key, token), Is.False);
+        Assert.That(await verified.Users.AnyAsync(row => row.Id == owner, token), Is.False);
     }
 
     internal static async Task<string[]> SnapshotDatabaseAsync(MySqlConnection connection, CancellationToken token)

@@ -1,15 +1,18 @@
 using BolaDetector.Api.Authentication;
+using BolaDetector.Api.Authorization;
 using BolaDetector.Api.Endpoints;
 using BolaDetector.Api.Registration;
 using BolaDetector.Application;
 using BolaDetector.Engine;
 using BolaDetector.Infrastructure;
+using Microsoft.AspNetCore.Authorization;
 
 var builder = WebApplication.CreateBuilder(args);
 var connection = builder.Configuration.GetConnectionString("Default")
     ?? throw new InvalidOperationException("ConnectionStrings:Default is required.");
 builder.Services.AddBolaPersistence(connection);
 builder.Services.AddAuthorization();
+builder.Services.AddScoped<IAuthorizationHandler, ProjectOwnerHandler>();
 builder.Services.AddPlatformSessions();
 builder.Services.AddPlatformRegistration();
 builder.Services.AddSingleton<IAuthorizationOracle, AuthorizationOracle>();

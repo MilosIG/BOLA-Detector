@@ -45,7 +45,8 @@ public sealed class CurrentUserTests
         browser.DefaultRequestHeaders.Add("Cookie", Ticket(factory, id));
         await AssertUnauthorizedAsync(browser);
         using var projects = await browser.GetAsync("/api/projects");
-        Assert.That(projects.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        Assert.That(projects.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        Assert.That(projects.Headers.Location, Is.Null);
     }
 
     [Test]

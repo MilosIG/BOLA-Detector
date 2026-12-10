@@ -2,6 +2,7 @@ using System.Xml.Linq;
 using BolaDetector.Application;
 using BolaDetector.Domain;
 using BolaDetector.Engine;
+using BolaDetector.Infrastructure;
 using NUnit.Framework;
 namespace BolaDetector.UnitTests;
 
@@ -33,6 +34,16 @@ public class DependencyRulesTests
         var names = representativeType.Assembly.GetReferencedAssemblies().Select(reference => reference.Name);
 
         Assert.That(names, Does.Not.Contain("System.Text.Json"));
+    }
+
+    [Test]
+    public void InfrastructureCompiledReferencesExcludeHttpAndAuthorizationFrameworks()
+    {
+        var names = typeof(EfApiProjectReader).Assembly.GetReferencedAssemblies().Select(reference => reference.Name!);
+        Assert.That(names, Has.None.Matches<string>(name =>
+            name.StartsWith("Microsoft.AspNetCore.Http", StringComparison.Ordinal) ||
+            name.StartsWith("Microsoft.AspNetCore.Authorization", StringComparison.Ordinal) ||
+            name == "BolaDetector.Api"));
     }
 
     [Test]
