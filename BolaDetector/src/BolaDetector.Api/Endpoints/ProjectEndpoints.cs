@@ -21,6 +21,8 @@ public static class ProjectEndpoints
 
             return Results.Ok(await projects.ReadAsync(ownerId, ct));
         }).RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = IdentityConstants.ApplicationScheme });
+        endpoints.MapPost("/api/projects", ProjectCreationEndpoint.CreateAsync)
+            .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = IdentityConstants.ApplicationScheme });
         return endpoints;
     }
 }

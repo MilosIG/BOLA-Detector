@@ -13,6 +13,8 @@ var connection = builder.Configuration.GetConnectionString("Default")
 builder.Services.AddBolaPersistence(connection);
 builder.Services.AddAuthorization();
 builder.Services.AddScoped<IAuthorizationHandler, ProjectOwnerHandler>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<CreateProject>();
 builder.Services.AddPlatformSessions();
 builder.Services.AddPlatformRegistration();
 builder.Services.AddSingleton<IAuthorizationOracle, AuthorizationOracle>();

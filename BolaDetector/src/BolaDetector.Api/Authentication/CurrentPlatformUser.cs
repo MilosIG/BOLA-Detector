@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using BolaDetector.Application;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 
@@ -15,8 +16,7 @@ internal sealed class CurrentPlatformUser(IOptions<IdentityOptions> options)
 
         var claims = identity.FindAll(options.Value.ClaimsIdentity.UserIdClaimType).Take(2).ToArray();
         // Preserve the opaque Identity key and reject ambiguous claims or malformed keys.
-        if (claims is not [{ Value: { Length: > 0 and <= 255 } id }] ||
-            string.IsNullOrWhiteSpace(id) || id.Any(char.IsControl))
+        if (claims is not [{ Value: var id }] || !PlatformUserId.IsValid(id))
         {
             return null;
         }

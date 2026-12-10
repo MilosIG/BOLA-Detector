@@ -1,6 +1,6 @@
 # Project management HTTP contract
 
-Only the compatibility collection exists today. All management variants, individual resource routes and version routes below are proposed. The [authorization matrix](project-management-authorization-matrix.md) defines the lifecycle decisions and the [architecture](project-management-architecture.md) defines the storage boundaries.
+The compatibility collection and project creation are implemented. The managed collection variant, individual resource routes and version routes below are proposed. The [authorization matrix](project-management-authorization-matrix.md) defines the lifecycle decisions and the [architecture](project-management-architecture.md) defines the storage boundaries.
 
 ## Common rules
 

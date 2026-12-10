@@ -277,6 +277,104 @@ public sealed class SessionTests
         }
     }
 
+    [Test]
+    public async Task LiveMySqlCreatesEmptyActiveProjectsThroughTheCookieAndAntiforgeryWorkflow()
+    {
+        var supplied = Environment.GetEnvironmentVariable("BOLA_PERSISTENCE_TEST_CONNECTION");
+        if (string.IsNullOrWhiteSpace(supplied))
+        {
+            Assert.Ignore("Set BOLA_PERSISTENCE_TEST_CONNECTION for local project creation verification.");
+        }
+
+        var settings = new MySqlConnectionStringBuilder(supplied) { GuidFormat = MySqlGuidFormat.None };
+        Assert.That(settings.Server, Is.EqualTo("127.0.0.1"));
+        Assert.That(settings.Port, Is.EqualTo(3310));
+        Assert.That(settings.Database, Is.EqualTo("bola"));
+        Assert.That(settings.UserID, Is.EqualTo("bola"));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(75));
+        var token = timeout.Token;
+        await using var connection = new MySqlConnection(settings.ConnectionString);
+        await connection.OpenAsync(token);
+        Assert.That(connection.ServerVersion, Does.StartWith("8.4.13"));
+        var baseline = await MySqlPersistenceTests.SnapshotDatabaseAsync(connection, token);
+        var first = $"create-{Guid.NewGuid():N}@example.invalid";
+        var second = $"create-{Guid.NewGuid():N}@example.invalid";
+        string[] userNames = [first.ToUpperInvariant(), second.ToUpperInvariant()];
+        const string name = "Synthetic project creation";
+        var now = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero).AddTicks(1234567);
+        await using var app = RegistrationTests.CreatePlatformFactory(settings.ConnectionString, allowUnconfirmed: true,
+            configure: services => services.AddSingleton<TimeProvider>(new TestClock(now)));
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<BolaDbContext>();
+            Assert.That(await db.Users.AnyAsync(user => userNames.Contains(user.NormalizedUserName!) ||
+                userNames.Contains(user.NormalizedEmail!), token), Is.False);
+        }
+
+        try
+        {
+            using var firstBrowser = CreateClient(app);
+            using var secondBrowser = CreateClient(app);
+            await RegisterAsync(firstBrowser, first, token);
+            await RegisterAsync(secondBrowser, second, token);
+            using var firstLogin = await LoginAsync(firstBrowser, first, Password, token);
+            using var secondLogin = await LoginAsync(secondBrowser, second, Password, token);
+            await VerifyCookieAsync(firstLogin);
+            await VerifyCookieAsync(secondLogin);
+            await RefreshAntiforgeryAsync(firstBrowser);
+            await RefreshAntiforgeryAsync(secondBrowser);
+
+            using var rejected = await firstBrowser.PostAsJsonAsync(Projects, new { name, ownerId = second }, token);
+            await CheckProblemAsync(rejected, HttpStatusCode.BadRequest, "invalid_request");
+            using var created = await firstBrowser.PostAsJsonAsync(Projects, new { name = $" {name} " }, token);
+            var firstProject = await ProjectCreationTests.CheckCreatedAsync(created, name);
+            using var sameName = await firstBrowser.PostAsJsonAsync(Projects, new { name }, token);
+            var secondProject = await ProjectCreationTests.CheckCreatedAsync(sameName, name);
+            using var otherCreated = await secondBrowser.PostAsJsonAsync(Projects, new { name }, token);
+            var otherProject = await ProjectCreationTests.CheckCreatedAsync(otherCreated, name);
+
+            await using var verification = app.Services.CreateAsyncScope();
+            var db = verification.ServiceProvider.GetRequiredService<BolaDbContext>();
+            var users = await db.Users.AsNoTracking().Where(user => userNames.Contains(user.NormalizedUserName!)).ToListAsync(token);
+            var firstId = users.Single(user => user.NormalizedUserName == userNames[0]).Id;
+            var secondId = users.Single(user => user.NormalizedUserName == userNames[1]).Id;
+            var rows = await db.Projects.AsNoTracking().Where(row => row.OwnerUserId == firstId || row.OwnerUserId == secondId)
+                .ToListAsync(token);
+            Assert.That(rows.Select(row => (new Guid(row.ProjectId, bigEndian: true), row.OwnerUserId)),
+                Is.EquivalentTo(new[] { (firstProject.Id, firstId), (secondProject.Id, firstId), (otherProject.Id, secondId) }));
+            Assert.That(rows.Select(row => Convert.ToHexString(row.ProjectId)),
+                Is.EquivalentTo(new[] { firstProject.Id, secondProject.Id, otherProject.Id }
+                    .Select(id => id.ToString("N").ToUpperInvariant())));
+            var expectedTime = now.UtcDateTime.AddTicks(-7);
+            Assert.That(rows.Select(row => row.CreatedAt), Is.All.EqualTo(expectedTime));
+            Assert.That(new[] { firstProject.CreatedAt, secondProject.CreatedAt, otherProject.CreatedAt }, Is.All.EqualTo(expectedTime));
+            Assert.That(rows.Select(row => row.ArchivedAt), Is.All.Null);
+            Assert.That(rows.Select(row => row.Name), Is.All.EqualTo(name));
+
+            using var firstList = await firstBrowser.GetAsync(Projects, token);
+            Assert.That(firstList.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            using var json = JsonDocument.Parse(await firstList.Content.ReadAsStringAsync(token));
+            Assert.That(json.RootElement.EnumerateArray().Select(row => row.GetProperty("id").GetGuid()),
+                Is.EquivalentTo(new[] { firstProject.Id, secondProject.Id }));
+            await AssertProjectAsync(secondBrowser, otherProject.Id, token);
+        }
+        finally
+        {
+            using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            byte[][] keys;
+            await using (var scope = app.Services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<BolaDbContext>();
+                var owners = db.Users.Where(user => userNames.Contains(user.NormalizedUserName!)).Select(user => user.Id);
+                keys = await db.Projects.Where(row => owners.Contains(row.OwnerUserId)).Select(row => row.ProjectId)
+                    .ToArrayAsync(cleanup.Token);
+            }
+
+            await CleanupAsync(app, userNames, keys, cleanup.Token);
+            Assert.That(await MySqlPersistenceTests.SnapshotDatabaseAsync(connection, cleanup.Token), Is.EqualTo(baseline));
+        }
+    }
+
     private static async Task CleanupAsync(WebApplicationFactory<Program> factory, string[] userNames, byte[][] projectKeys, CancellationToken token)
     {
         await using var scope = factory.Services.CreateAsyncScope();
@@ -311,7 +409,7 @@ public sealed class SessionTests
     private static HttpClient CreateClient(WebApplicationFactory<Program> factory, bool handleCookies = true) =>
         factory.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = handleCookies });
 
-    private static async Task RefreshAntiforgeryAsync(HttpClient client)
+    internal static async Task RefreshAntiforgeryAsync(HttpClient client)
     {
         using var response = await client.GetAsync("/api/auth/antiforgery");
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));

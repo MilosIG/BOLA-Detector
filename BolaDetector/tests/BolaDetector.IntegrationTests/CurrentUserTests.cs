@@ -19,7 +19,7 @@ namespace BolaDetector.IntegrationTests;
 public sealed class CurrentUserTests
 {
     private const string Me = "/api/auth/me";
-    private const string IdClaim = "fixture-platform-id";
+    internal const string IdClaim = "fixture-platform-id";
     private const string NoDatabase = "Server=127.0.0.1;Port=1;Database=bola;User ID=unavailable;Connection Timeout=1";
 
     [Test]
@@ -189,7 +189,7 @@ public sealed class CurrentUserTests
     private static HttpClient CreateClient(WebApplicationFactory<Program> factory, string scheme = "https") =>
         factory.CreateClient(new() { BaseAddress = new Uri($"{scheme}://localhost"), AllowAutoRedirect = false });
 
-    private static string Ticket(WebApplicationFactory<Program> factory, string? id, DateTimeOffset? issued = null,
+    internal static string Ticket(WebApplicationFactory<Program> factory, string? id, DateTimeOffset? issued = null,
         bool authenticated = true)
     {
         var scheme = IdentityConstants.ApplicationScheme;

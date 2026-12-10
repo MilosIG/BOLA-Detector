@@ -1,6 +1,6 @@
 # Project management architecture
 
-Phase 10.4.1 design for the local backend. The [HTTP contract](project-management-api-contract.md) and [authorization matrix](project-management-authorization-matrix.md) describe proposed behavior unless a row identifies current behavior.
+Phase 10.4.1 design for the local backend, with the implementation inventory updated for Phase 10.4.2. The [HTTP contract](project-management-api-contract.md) and [authorization matrix](project-management-authorization-matrix.md) describe proposed behavior unless a row identifies current behavior.
 
 ## Current implementation
 
@@ -8,7 +8,7 @@ Phase 10.4.1 design for the local backend. The [HTTP contract](project-managemen
 | --- | --- | --- |
 | HTTP collection | `ProjectEndpoints` exposes `GET /api/projects`, validates the Identity cookie and caller claim, sets no-store and calls `IApiProjectReader`. `EfApiProjectReader` filters by owner in SQL and populates `ApiProject.Id` and `Name`. | Collection is unbounded and unordered, includes archived rows, and exposes two empty legacy properties. |
 | Ownership policy | `CurrentPlatformUser` reads the configured ID claim. `ProjectOwnerRequirement` and `ProjectOwnerHandler` use `IProjectAccessReader` to retrieve minimal owned project metadata. They support Read and Append. `PlatformErrorMiddleware` sanitizes unhandled pre-response failures. | There is no public individual project route, metadata edit, archive or restore policy. |
-| Internal creation | `IProjectPersistence.CreateAsync` checks account existence, accepts an explicit owner and server-prepared project data and inserts a row. The owner FK constrains the write. | HTTP creation, shared validation and a creation response are pending. |
+| Project creation | `POST /api/projects` uses cookie authentication, HTTPS and antiforgery. Application validates the name and prepares the ID and timestamp. `IProjectPersistence.CreateAsync` checks account existence and inserts one row. The owner FK constrains the write. | The detail route and its creation response `Location` belong to Phase 10.4.3. |
 | Internal version persistence | `AppendVersionsAsync` takes a caller-allocated number in `PreparedProjectVersions`. It atomically inserts the model, configuration and optional specification at that same number after an active-owner check. It validates basic formats and hashes admitted content. | Independent streams, version reads, allocation, duplicate receipts and safe admission of public input are pending. |
 | Internal report persistence | `IPreparedReportPersistence` stores project-scoped historical or analysis graphs. Active-owner and configuration checks occur during the transaction. Scoped foreign keys and graph validation constrain associations. | Its active-owner guard must coordinate with archive before archive becomes reachable. |
 | Preparation | `IOpenApiInspector`, discovery, mapping, coverage, planning and stage consistency checks exist. `ConfigurationValidator` and `ValidatedDetectionConfiguration` validate and freeze detection input. `ValidateOpenApiWorkflow` uses file-oriented entry points. | Web admission needs bounded in-memory input and trusted version resolution. Existing preparation and validation can be composed through narrow ports. |

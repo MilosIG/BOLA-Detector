@@ -1,7 +1,9 @@
 using System.Security.Cryptography;
 using System.Text;
 using BolaDetector.Application;
+using BolaDetector.Domain;
 using Microsoft.EntityFrameworkCore;
+using MySqlConnector;
 using static BolaDetector.Infrastructure.Persistence.PreparedPersistenceInput;
 
 namespace BolaDetector.Infrastructure.Persistence;
@@ -12,7 +14,7 @@ internal sealed class EfProjectPersistence(IDbContextFactory<BolaDbContext> cont
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentException.ThrowIfNullOrWhiteSpace(trustedOwnerId);
-        if (name.Length > 160)
+        if (name.Length > ProjectName.MaximumLength)
         {
             throw new ArgumentException("Project name exceeds 160 characters.", nameof(name));
         }
@@ -25,7 +27,15 @@ internal sealed class EfProjectPersistence(IDbContextFactory<BolaDbContext> cont
         }
 
         context.Add(row);
-        await context.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException failure) when (failure.InnerException is MySqlException { Number: 1452 } missingOwner &&
+            missingOwner.Message.Contains("CONSTRAINT `fk_projects_owner` FOREIGN KEY", StringComparison.Ordinal))
+        {
+            throw new UnauthorizedAccessException("The caller is unavailable.", failure);
+        }
     }
 
     public async Task AppendVersionsAsync(string trustedOwnerId, Guid projectId, PreparedProjectVersions versions, CancellationToken cancellationToken)
