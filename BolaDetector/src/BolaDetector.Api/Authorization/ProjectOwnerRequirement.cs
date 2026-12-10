@@ -8,7 +8,12 @@ namespace BolaDetector.Api.Authorization;
 public sealed class ProjectOwnerRequirement : IAuthorizationRequirement;
 
 // The selector carries no ownership or lifecycle facts. The handler resolves those from storage.
-public sealed record ProjectAccess(Guid ProjectId, ProjectAccessOperation Operation, CancellationToken CancellationToken = default);
+public record ProjectAccess(Guid ProjectId, ProjectAccessOperation Operation, CancellationToken CancellationToken = default);
+
+internal sealed record ProjectDetailsAccess(Guid Id, CancellationToken Token) : ProjectAccess(Id, ProjectAccessOperation.Read, Token)
+{
+    internal ProjectDetails? Details { get; set; }
+}
 
 public enum ProjectAccessOperation
 {
@@ -16,7 +21,7 @@ public enum ProjectAccessOperation
     Append = 2
 }
 
-internal sealed class ProjectOwnerHandler(CurrentPlatformUser currentUser, IProjectAccessReader projects)
+internal sealed class ProjectOwnerHandler(CurrentPlatformUser currentUser, IProjectAccessReader projects, IManagedProjectReader managedProjects)
     : AuthorizationHandler<ProjectOwnerRequirement, ProjectAccess>
 {
     protected override async Task HandleRequirementAsync(AuthorizationHandlerContext context,
@@ -27,6 +32,19 @@ internal sealed class ProjectOwnerHandler(CurrentPlatformUser currentUser, IProj
             context.User.Identity?.AuthenticationType != IdentityConstants.ApplicationScheme ||
             currentUser.ResolveId(context.User) is not { } ownerId)
         {
+            return;
+        }
+
+        if (resource is ProjectDetailsAccess detailsAccess)
+        {
+            var details = await managedProjects.FindDetailsAsync(ownerId, resource.ProjectId, resource.CancellationToken);
+            if (details?.Id == resource.ProjectId &&
+                (resource.Operation == ProjectAccessOperation.Read || details.ArchivedAt is null))
+            {
+                detailsAccess.Details = details;
+                context.Succeed(requirement);
+            }
+
             return;
         }
 

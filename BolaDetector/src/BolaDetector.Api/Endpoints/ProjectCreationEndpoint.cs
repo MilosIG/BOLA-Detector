@@ -14,7 +14,7 @@ internal static class ProjectCreationEndpoint
     private const int BodyLimit = 4096;
 
     internal static async Task<IResult> CreateAsync(HttpContext context, CurrentPlatformUser currentUser,
-        IAntiforgery antiforgery, CreateProject create, CancellationToken cancellationToken)
+        IAntiforgery antiforgery, CreateProject create, LinkGenerator links, CancellationToken cancellationToken)
     {
         context.Response.Headers.CacheControl = "no-store";
         if (!context.Request.IsHttps)
@@ -65,10 +65,14 @@ internal static class ProjectCreationEndpoint
         try
         {
             var project = await create.ExecuteAsync(ownerId, input.Name, cancellationToken);
-            return project is null
-                ? InvalidRequest()
-                : Results.Json(new ProjectCreationResponse(project.Id, project.Name, project.CreatedAt, null),
-                    statusCode: StatusCodes.Status201Created);
+            if (project is null)
+            {
+                return InvalidRequest();
+            }
+
+            var location = links.GetPathByName(context, ProjectEndpoints.DetailsRoute, new { projectId = project.Id })
+                ?? throw new InvalidOperationException("The project details route is unavailable.");
+            return Results.Created(location, new ProjectDetailsResponse(project.Id, project.Name, project.CreatedAt, null));
         }
         catch (UnauthorizedAccessException)
         {
@@ -106,5 +110,4 @@ internal static class ProjectCreationEndpoint
     private static IResult BodyTooLarge() => Problem(413, "body_too_large", "Project requests are limited to 4 KiB.");
 
     private sealed record ProjectCreationRequest(string? Name);
-    private sealed record ProjectCreationResponse(Guid Id, string Name, DateTime CreatedAt, DateTime? ArchivedAt);
 }

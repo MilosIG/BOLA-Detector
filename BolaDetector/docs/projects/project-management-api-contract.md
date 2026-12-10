@@ -1,6 +1,6 @@
 # Project management HTTP contract
 
-The compatibility collection and project creation are implemented. The managed collection variant, individual resource routes and version routes below are proposed. The [authorization matrix](project-management-authorization-matrix.md) defines the lifecycle decisions and the [architecture](project-management-architecture.md) defines the storage boundaries.
+The legacy and managed collection views, project creation and project details are implemented. Rename, archive, restore and version routes below are proposed. The [authorization matrix](project-management-authorization-matrix.md) defines the lifecycle decisions and the [architecture](project-management-architecture.md) defines the storage boundaries.
 
 ## Common rules
 
@@ -29,7 +29,7 @@ Example resource failure envelope: `{"title":"Project not found.","status":404,"
 
 | Method and route | Request and response | Persistence and concurrency |
 | --- | --- | --- |
-| `POST /api/projects` | `{"name":"Example API"}` → `201 Created` with `ProjectDetails`. Set `Location` to the detail route once it exists in 10.4.3. In the 10.4.2-only increment the assigned ID is returned in the body and `Location` is omitted. Reject invalid name or body, unauthenticated caller, CSRF failure or unavailable store. | Validate the shared name rule, use the trusted owner, assign UUID and timestamp, and commit one insert through the existing create port. The owner FK covers account deletion races. Repeated POSTs can create distinct projects. |
+| `POST /api/projects` | `{"name":"Example API"}` → `201 Created` with `ProjectDetails` and `Location: /api/projects/{id}`. Reject invalid name or body, unauthenticated caller, CSRF failure or unavailable store. | Validate the shared name rule, use the trusted owner, assign UUID and timestamp, and commit one insert through the existing create port. The owner FK covers account deletion races. Repeated POSTs can create distinct projects. |
 | `GET /api/projects` | Existing `200` list by default. Explicit `view=managed` opts into the bounded management representation below. | One owner-filtered read, with paging in SQL for the managed view. Archived projects remain readable. |
 | `GET /api/projects/{projectId}` | No body → `200` with `ProjectDetails`; generic project `404` for inaccessible or missing project. | Owner-scoped projection by UUID in either state, with no write transaction. Combine read authorization and projection where possible. |
 | `PATCH /api/projects/{projectId}` | `{"name":"New name"}` → `200` with updated `ProjectDetails`. Accept only the name field and require the same validation as creation. An unchanged name succeeds. Owner of archived project receives `409`. | Append requirement for active-owner authorization, then recheck under the shared write lock. Single transaction. Concurrent valid renames are last committed write wins. |
@@ -48,7 +48,7 @@ The current bare array contains `id`, `name`, `baseUrl` and `openApiDocument`. T
 
 The owner/archive/creation index provides owner scoping and supports the active subset where archive time is null. All-state and non-null archive scans can require a database sort because archive time precedes creation in the index. Verify plans in 10.4.3. Initial delivery omits name search. A later optional prefix filter should define literal matching under the column collation, escape wildcard characters and measure the plan. There is no name index or need for a count query in the current schema.
 
-The Phase 11 frontend should use the explicit managed view for paging and metadata. Retire the legacy shape only with a documented, separately versioned migration when existing consumers are accounted for.
+Query keys are case-insensitive and values are exact. Duplicate keys or unsupported managed parameters, including name search, custom sort and offsets, return `400 invalid_request`. A cursor is filter-bound and can be used with a different limit. Project details accepts a nonempty hyphenated UUID. The Phase 11 frontend should use the explicit managed view for paging and follow `Location` after creation. Retire the legacy shape only with a documented, separately versioned migration when existing consumers are accounted for.
 
 ## Immutable version operations
 

@@ -300,7 +300,7 @@ public sealed class SessionTests
         var first = $"create-{Guid.NewGuid():N}@example.invalid";
         var second = $"create-{Guid.NewGuid():N}@example.invalid";
         string[] userNames = [first.ToUpperInvariant(), second.ToUpperInvariant()];
-        const string name = "Synthetic project creation";
+        const string name = "Synthetic Café project";
         var now = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero).AddTicks(1234567);
         await using var app = RegistrationTests.CreatePlatformFactory(settings.ConnectionString, allowUnconfirmed: true,
             configure: services => services.AddSingleton<TimeProvider>(new TestClock(now)));
@@ -328,6 +328,9 @@ public sealed class SessionTests
             await CheckProblemAsync(rejected, HttpStatusCode.BadRequest, "invalid_request");
             using var created = await firstBrowser.PostAsJsonAsync(Projects, new { name = $" {name} " }, token);
             var firstProject = await ProjectCreationTests.CheckCreatedAsync(created, name);
+            using var linked = await firstBrowser.GetAsync(created.Headers.Location, token);
+            Assert.That(linked.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            Assert.That(await linked.Content.ReadAsStringAsync(token), Is.EqualTo(await created.Content.ReadAsStringAsync(token)));
             using var sameName = await firstBrowser.PostAsJsonAsync(Projects, new { name }, token);
             var secondProject = await ProjectCreationTests.CheckCreatedAsync(sameName, name);
             using var otherCreated = await secondBrowser.PostAsJsonAsync(Projects, new { name }, token);
@@ -350,6 +353,9 @@ public sealed class SessionTests
             Assert.That(new[] { firstProject.CreatedAt, secondProject.CreatedAt, otherProject.CreatedAt }, Is.All.EqualTo(expectedTime));
             Assert.That(rows.Select(row => row.ArchivedAt), Is.All.Null);
             Assert.That(rows.Select(row => row.Name), Is.All.EqualTo(name));
+            var upperOwner = firstId.ToUpperInvariant();
+            Assert.That(await db.Projects.CountAsync(row =>
+                row.OwnerUserId == upperOwner && row.Name == "synthetic cafe project", token), Is.EqualTo(2));
 
             using var firstList = await firstBrowser.GetAsync(Projects, token);
             Assert.That(firstList.StatusCode, Is.EqualTo(HttpStatusCode.OK));
@@ -357,6 +363,41 @@ public sealed class SessionTests
             Assert.That(json.RootElement.EnumerateArray().Select(row => row.GetProperty("id").GetGuid()),
                 Is.EquivalentTo(new[] { firstProject.Id, secondProject.Id }));
             await AssertProjectAsync(secondBrowser, otherProject.Id, token);
+
+            var archiveKey = firstProject.Id.ToByteArray(bigEndian: true);
+            Assert.That(await db.Projects.Where(row => row.OwnerUserId == firstId && row.ProjectId == archiveKey)
+                .ExecuteUpdateAsync(row => row.SetProperty(project => project.ArchivedAt, expectedTime), token), Is.EqualTo(1));
+            using var archived = await firstBrowser.GetAsync(created.Headers.Location, token);
+            Assert.That(archived.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            using var archivedJson = JsonDocument.Parse(await archived.Content.ReadAsStringAsync(token));
+            Assert.That(archivedJson.RootElement.GetProperty("archivedAt").GetDateTime(),
+                Is.EqualTo(expectedTime));
+            Assert.That(archivedJson.RootElement.GetProperty("archivedAt").GetDateTime().Kind, Is.EqualTo(DateTimeKind.Utc));
+            using var inaccessible = await secondBrowser.GetAsync(created.Headers.Location, token);
+            using var missing = await secondBrowser.GetAsync($"/api/projects/{Guid.NewGuid():D}", token);
+            await ProjectReadTests.AssertProblemAsync(inaccessible, 404, "project_not_found");
+            await ProjectReadTests.AssertProblemAsync(missing, 404, "project_not_found");
+
+            const string managed = "/api/projects?view=managed";
+            var orderedIds = new[] { firstProject.Id, secondProject.Id }
+                .OrderByDescending(id => id.ToString("N"), StringComparer.Ordinal).ToArray();
+            var firstPage = await ProjectReadTests.ReadPageAsync(firstBrowser, managed + "&limit=1");
+            Assert.That(firstPage.Ids, Is.EqualTo(orderedIds[..1]));
+            Assert.That(firstPage.Cursor, Is.Not.Null);
+            var repeat = await ProjectReadTests.ReadPageAsync(firstBrowser, managed + "&limit=1");
+            Assert.That(repeat.Ids, Is.EqualTo(firstPage.Ids));
+            Assert.That(repeat.Cursor, Is.EqualTo(firstPage.Cursor));
+            var next = await ProjectReadTests.ReadPageAsync(firstBrowser, managed + "&limit=1&cursor=" + firstPage.Cursor);
+            Assert.That(next.Ids, Is.EqualTo(orderedIds[1..]));
+            Assert.That(next.Cursor, Is.Null);
+            Assert.That((await ProjectReadTests.ReadPageAsync(firstBrowser, managed + "&state=archived")).Ids,
+                Is.EqualTo(new[] { firstProject.Id }));
+            Assert.That((await ProjectReadTests.ReadPageAsync(firstBrowser, managed + "&state=active")).Ids,
+                Is.EqualTo(new[] { secondProject.Id }));
+            var otherPage = await ProjectReadTests.ReadPageAsync(secondBrowser, managed + "&limit=1");
+            Assert.That(otherPage.Ids, Is.EqualTo(new[] { otherProject.Id }));
+            Assert.That(otherPage.Cursor, Is.Null);
+            await ReportProjectReadPlansAsync(connection, firstId, expectedTime, orderedIds[0], token);
         }
         finally
         {
@@ -372,6 +413,34 @@ public sealed class SessionTests
 
             await CleanupAsync(app, userNames, keys, cleanup.Token);
             Assert.That(await MySqlPersistenceTests.SnapshotDatabaseAsync(connection, cleanup.Token), Is.EqualTo(baseline));
+        }
+    }
+
+    private static async Task ReportProjectReadPlansAsync(MySqlConnection connection, string owner, DateTime createdAt, Guid id,
+        CancellationToken token)
+    {
+        foreach (var (label, predicate) in new[]
+        {
+            ("all", ""),
+            ("active", " AND archived_at IS NULL"),
+            ("archived", " AND archived_at IS NOT NULL"),
+            ("continuation", " AND (created_at < @created OR (created_at = @created AND project_id < @id))")
+        })
+        {
+            await using var explain = new MySqlCommand(
+                "EXPLAIN SELECT project_id, name, created_at, archived_at FROM projects WHERE owner_user_id = @owner" +
+                predicate + " ORDER BY created_at DESC, project_id DESC LIMIT 2", connection);
+            explain.Parameters.AddWithValue("@owner", owner);
+            if (label == "continuation")
+            {
+                explain.Parameters.AddWithValue("@created", createdAt);
+                explain.Parameters.AddWithValue("@id", id.ToByteArray(bigEndian: true));
+            }
+
+            await using var plan = await explain.ExecuteReaderAsync(token);
+            Assert.That(await plan.ReadAsync(token), Is.True);
+            TestContext.Progress.WriteLine(
+                $"Project plan ({label}): access={plan["type"]}, key={plan["key"]}, extra={plan["Extra"]}.");
         }
     }
 

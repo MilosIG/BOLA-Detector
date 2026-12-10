@@ -35,6 +35,14 @@ public sealed class ProjectCreationTests
         Assert.That(project.CreatedAt, Is.EqualTo(Now.UtcDateTime.AddTicks(-7)));
         Assert.That(persistence.Rows.Single(), Is.EqualTo((Owner, project.Id, "Café API", project.CreatedAt)));
 
+        using var details = await browser.GetAsync(response.Headers.Location);
+        Assert.That(details.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(details.Headers.CacheControl?.NoStore, Is.True);
+        Assert.That(await details.Content.ReadAsStringAsync(), Is.EqualTo(await response.Content.ReadAsStringAsync()));
+        using var other = CreateBrowser(factory, "another-owner");
+        using var inaccessible = await other.GetAsync(response.Headers.Location);
+        await CheckProblemAsync(inaccessible, 404, "project_not_found");
+
         using var list = await browser.GetAsync(Projects);
         Assert.That(list.StatusCode, Is.EqualTo(HttpStatusCode.OK));
         using var json = JsonDocument.Parse(await list.Content.ReadAsStringAsync());
@@ -144,13 +152,13 @@ public sealed class ProjectCreationTests
     {
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Created));
         Assert.That(response.Headers.CacheControl?.NoStore, Is.True);
-        Assert.That(response.Headers.Location, Is.Null);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var project = json.RootElement;
         Assert.That(project.EnumerateObject().Select(field => field.Name), Is.EquivalentTo(new[] { "id", "name", "createdAt", "archivedAt" }));
         Assert.That(project.GetProperty("name").GetString(), Is.EqualTo(name));
         Assert.That(project.GetProperty("archivedAt").ValueKind, Is.EqualTo(JsonValueKind.Null));
         var id = project.GetProperty("id").GetGuid();
+        Assert.That(response.Headers.Location?.OriginalString, Is.EqualTo($"/api/projects/{id:D}"));
         var createdAt = project.GetProperty("createdAt").GetDateTime();
         Assert.That(id, Is.Not.EqualTo(Guid.Empty));
         Assert.That(createdAt.Kind, Is.EqualTo(DateTimeKind.Utc));
@@ -175,9 +183,11 @@ public sealed class ProjectCreationTests
             services.Configure<IdentityOptions>(options => options.ClaimsIdentity.UserIdClaimType = CurrentUserTests.IdClaim);
             services.RemoveAll<IProjectPersistence>();
             services.RemoveAll<IApiProjectReader>();
+            services.RemoveAll<IManagedProjectReader>();
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<IProjectPersistence>(persistence);
             services.AddSingleton<IApiProjectReader>(persistence);
+            services.AddSingleton<IManagedProjectReader>(persistence);
             services.AddSingleton<TimeProvider, FixedClock>();
         });
 
@@ -211,7 +221,7 @@ public sealed class ProjectCreationTests
             stream.WriteAsync(Encoding.UTF8.GetBytes(new string('x', 4097))).AsTask();
     }
 
-    private sealed class FixtureProjects : IProjectPersistence, IApiProjectReader
+    private sealed class FixtureProjects : IProjectPersistence, IApiProjectReader, IManagedProjectReader
     {
         internal List<(string Owner, Guid Id, string Name, DateTime CreatedAt)> Rows { get; } = [];
         internal int Calls { get; private set; }
@@ -232,6 +242,13 @@ public sealed class ProjectCreationTests
         public Task<IReadOnlyList<ApiProject>> ReadAsync(string trustedOwnerId, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<ApiProject>>(Rows.Where(row => row.Owner == trustedOwnerId)
                 .Select(row => new ApiProject { Id = row.Id, Name = row.Name }).ToArray());
+
+        public Task<ProjectDetails?> FindDetailsAsync(string trustedOwnerId, Guid projectId, CancellationToken cancellationToken) =>
+            Task.FromResult(Rows.Where(row => row.Owner == trustedOwnerId && row.Id == projectId)
+                .Select(row => new ProjectDetails(row.Id, row.Name, row.CreatedAt, null)).SingleOrDefault());
+
+        public Task<IReadOnlyList<ProjectDetails>> ReadPageAsync(string trustedOwnerId, ProjectPageQuery query,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task AppendVersionsAsync(string trustedOwnerId, Guid projectId, PreparedProjectVersions versions,
             CancellationToken cancellationToken) => throw new NotSupportedException();

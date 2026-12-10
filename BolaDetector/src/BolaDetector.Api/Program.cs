@@ -15,6 +15,7 @@ builder.Services.AddAuthorization();
 builder.Services.AddScoped<IAuthorizationHandler, ProjectOwnerHandler>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<CreateProject>();
+builder.Services.AddScoped<ReadManagedProjects>();
 builder.Services.AddPlatformSessions();
 builder.Services.AddPlatformRegistration();
 builder.Services.AddSingleton<IAuthorizationOracle, AuthorizationOracle>();

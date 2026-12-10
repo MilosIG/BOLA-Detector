@@ -21,6 +21,7 @@ public static class PersistenceServiceCollectionExtensions
         services.AddScoped<EfApiProjectReader>();
         services.AddScoped<IApiProjectReader>(provider => provider.GetRequiredService<EfApiProjectReader>());
         services.AddScoped<IProjectAccessReader>(provider => provider.GetRequiredService<EfApiProjectReader>());
+        services.AddScoped<IManagedProjectReader>(provider => provider.GetRequiredService<EfApiProjectReader>());
         services.AddScoped<IProjectPersistence, EfProjectPersistence>();
         services.AddScoped<IPreparedReportPersistence, EfPreparedReportPersistence>();
         services.TryAddSingleton<ValidateRecordedEvidenceArtifact>();
