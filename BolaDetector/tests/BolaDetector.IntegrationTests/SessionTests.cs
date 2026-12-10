@@ -130,17 +130,22 @@ public sealed class SessionTests
                 using var secondBrowser = CreateClient(factory);
                 await RegisterAsync(firstBrowser, first, token);
                 await RegisterAsync(secondBrowser, second, token);
+                await CurrentUserTests.AssertUnauthorizedAsync(firstBrowser);
 
+                string firstId;
+                string secondId;
                 await using (var scope = factory.Services.CreateAsyncScope())
                 {
                     var users = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>();
                     var projects = scope.ServiceProvider.GetRequiredService<IProjectPersistence>();
                     var firstUser = await users.FindByNameAsync(first);
                     var secondUser = await users.FindByNameAsync(second);
+                    firstId = firstUser!.Id;
+                    secondId = secondUser!.Id;
                     var createdAt = DateTime.UtcNow;
                     createdAt = createdAt.AddTicks(-(createdAt.Ticks % 10));
-                    await projects.CreateAsync(firstUser!.Id, firstProject, "Synthetic first project", createdAt, token);
-                    await projects.CreateAsync(secondUser!.Id, secondProject, "Synthetic second project", createdAt, token);
+                    await projects.CreateAsync(firstId, firstProject, "Synthetic first project", createdAt, token);
+                    await projects.CreateAsync(secondId, secondProject, "Synthetic second project", createdAt, token);
                 }
 
                 await using (var defaultPolicy = RegistrationTests.CreatePlatformFactory(settings.ConnectionString, keyRing: keyRing.FullName))
@@ -163,6 +168,9 @@ public sealed class SessionTests
                 await CheckLockoutAsync(factory, first, 0, locked: false);
                 using var secondSuccess = await LoginAsync(secondBrowser, second, Password, token);
                 var secondCookie = await VerifyCookieAsync(secondSuccess);
+                await Task.WhenAll(
+                    CurrentUserTests.AssertUserAsync(firstBrowser, "/api/auth/me", firstId, first, false),
+                    CurrentUserTests.AssertUserAsync(secondBrowser, "/api/auth/me", secondId, second, false));
                 await AssertProjectAsync(firstBrowser, firstProject, token);
                 await AssertProjectAsync(secondBrowser, secondProject, token);
                 Assert.That(keyRing.GetFiles("*.xml"), Is.Not.Empty);
@@ -200,6 +208,7 @@ public sealed class SessionTests
                     Does.StartWith("__Host-Bola.Session=;").And.Contain("expires="));
                 using var signedOut = await firstBrowser.GetAsync(Projects, token);
                 Assert.That(signedOut.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+                await CurrentUserTests.AssertUnauthorizedAsync(firstBrowser);
                 using var staleAuthenticated = await LoginAsync(firstBrowser, first, Password, token);
                 await CheckProblemAsync(staleAuthenticated, HttpStatusCode.BadRequest, "invalid_antiforgery");
                 await RefreshAntiforgeryAsync(firstBrowser);
@@ -213,8 +222,15 @@ public sealed class SessionTests
                 }
 
                 time.Advance(TimeSpan.FromMinutes(6));
+                await CurrentUserTests.AssertUnauthorizedAsync(restartedBrowser);
                 using var invalidated = await restartedBrowser.GetAsync(Projects, token);
                 Assert.That(invalidated.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+
+                using var freshLogin = await LoginAsync(firstBrowser, first, Password, token);
+                await VerifyCookieAsync(freshLogin);
+                // Remove just the first fixture while its new ticket is inside the stamp interval.
+                await CleanupAsync(factory, [userNames[0]], [projectKeys[0]], token);
+                await CurrentUserTests.AssertUnauthorizedAsync(firstBrowser);
 
                 using var lockoutBrowser = CreateClient(restarted);
                 await RefreshAntiforgeryAsync(lockoutBrowser);
@@ -237,6 +253,7 @@ public sealed class SessionTests
 
                 await AssertProjectAsync(secondBrowser, secondProject, token);
                 time.Advance(TimeSpan.FromMinutes(19));
+                await CurrentUserTests.AssertUnauthorizedAsync(secondBrowser);
                 using var expired = await secondBrowser.GetAsync(Projects, token);
                 Assert.That(expired.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
                 using var expiredCopy = CreateClient(restarted, handleCookies: false);
@@ -267,15 +284,19 @@ public sealed class SessionTests
         var users = db.Users.Where(user => userNames.Contains(user.NormalizedUserName!));
         var ids = await users.Select(user => user.Id).ToArrayAsync(token);
         await using var transaction = await db.Database.BeginTransactionAsync(token);
-        var projects = db.Projects.Where(project => project.ProjectId == projectKeys[0] || project.ProjectId == projectKeys[1]);
-        await projects.Where(project => ids.Contains(project.OwnerUserId)).ExecuteDeleteAsync(token);
+        foreach (var key in projectKeys)
+        {
+            await db.Projects.Where(project => project.ProjectId == key && ids.Contains(project.OwnerUserId)).ExecuteDeleteAsync(token);
+        }
         await users.Where(user => ids.Contains(user.Id)).ExecuteDeleteAsync(token);
         await transaction.CommitAsync(token);
         await using var verified = factory.Services.CreateAsyncScope();
         var fresh = verified.ServiceProvider.GetRequiredService<BolaDbContext>();
         Assert.That(await fresh.Users.AnyAsync(user => userNames.Contains(user.NormalizedUserName!), token), Is.False);
-        Assert.That(await fresh.Projects.AnyAsync(project =>
-            project.ProjectId == projectKeys[0] || project.ProjectId == projectKeys[1], token), Is.False);
+        foreach (var key in projectKeys)
+        {
+            Assert.That(await fresh.Projects.AnyAsync(project => project.ProjectId == key, token), Is.False);
+        }
     }
 
     private static async Task CheckLockoutAsync(WebApplicationFactory<Program> factory, string email, int count, bool locked)

@@ -26,6 +26,8 @@ The [authentication architecture](security/authentication-architecture.md) defin
 
 The three documents were checked for agreement on the current route surface, proposed account and cookie policies, ownership scope, and roadmap. Whitespace checks passed. No build or test suite was rerun because this phase changed documentation only.
 
+The Phase 10.3.4 implementation records the current endpoint contract, shared platform identity resolution and verification results. [Current User Management](implementation-v10-3-4-current-user-management.md)
+
 The database was neither connected to nor changed during the audit. Physical schema evidence comes from the approved local definitions and the prior live metadata and runtime verification. All eleven local SQL SHA-256 hashes matched the starting values. Each exact script path was verified as ignored, and Git reports zero tracked SQL files. Nothing was staged or committed.
 
 Phase 10.3.2 can begin with the bounded registration scope. Public readiness depends on the registration, session, browser security and authorization acceptance tests.

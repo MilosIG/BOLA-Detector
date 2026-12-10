@@ -22,12 +22,18 @@ internal static class SessionServices
             options.ExpireTimeSpan = TimeSpan.FromMinutes(30);
             options.SlidingExpiration = false;
             options.Events.OnRedirectToLogin = context =>
-                Problem(401, "authentication_required", "Authentication is required.").ExecuteAsync(context.HttpContext);
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                return AuthenticationRequired().ExecuteAsync(context.HttpContext);
+            };
             options.Events.OnRedirectToAccessDenied = context =>
-                Problem(403, "access_denied", "Access is denied.").ExecuteAsync(context.HttpContext);
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                return Problem(403, "access_denied", "Access is denied.").ExecuteAsync(context.HttpContext);
+            };
             options.Events.OnValidatePrincipal = context =>
             {
-                if (!context.Request.IsHttps)
+                if (!context.Request.IsHttps || context.Principal?.Identity?.IsAuthenticated != true)
                 {
                     context.RejectPrincipal();
                     return Task.CompletedTask;
@@ -72,6 +78,7 @@ internal static class SessionServices
             }
         });
         services.AddSingleton<LoginLimits>();
+        services.AddScoped<CurrentPlatformUser>();
     }
 }
 

@@ -1,4 +1,6 @@
+using BolaDetector.Api.Authentication;
 using BolaDetector.Application;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using System.Security.Claims;
 namespace BolaDetector.Api.Endpoints;
@@ -7,17 +9,17 @@ public static class ProjectEndpoints
 {
     public static IEndpointRouteBuilder MapProjectEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/api/projects", async (ClaimsPrincipal principal, UserManager<IdentityUser> users,
+        endpoints.MapGet("/api/projects", async (ClaimsPrincipal principal, CurrentPlatformUser currentUser,
             IApiProjectReader projects, CancellationToken ct) =>
         {
-            var ownerId = users.GetUserId(principal);
-            if (string.IsNullOrWhiteSpace(ownerId))
+            var ownerId = currentUser.ResolveId(principal);
+            if (ownerId is null)
             {
                 return Results.Forbid();
             }
 
             return Results.Ok(await projects.ReadAsync(ownerId, ct));
-        }).RequireAuthorization();
+        }).RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = IdentityConstants.ApplicationScheme });
         return endpoints;
     }
 }

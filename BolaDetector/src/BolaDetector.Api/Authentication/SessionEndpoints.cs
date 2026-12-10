@@ -1,5 +1,6 @@
 using BolaDetector.Infrastructure;
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 using static BolaDetector.Api.Authentication.AuthenticationHttp;
@@ -14,7 +15,39 @@ internal static class SessionEndpoints
         group.MapGet("/antiforgery", GetAntiforgery).AllowAnonymous();
         group.MapPost("/login", LoginAsync).AllowAnonymous();
         group.MapPost("/logout", LogoutAsync).RequireAuthorization();
+        group.MapGet("/me", GetCurrentUserAsync)
+            .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = IdentityConstants.ApplicationScheme });
     }
+
+    private static async Task<IResult> GetCurrentUserAsync(HttpContext context, CurrentPlatformUser currentUser,
+        UserManager<IdentityUser> users, CancellationToken token)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (!context.Request.IsHttps)
+        {
+            return RequireHttps();
+        }
+
+        if (currentUser.ResolveId(context.User) is not { } id)
+        {
+            return AuthenticationRequired();
+        }
+
+        token.ThrowIfCancellationRequested();
+        try
+        {
+            var user = await users.FindByIdAsync(id);
+            return user is not null && string.Equals(user.Id, id, StringComparison.Ordinal)
+                ? Results.Ok(new CurrentUserResponse(user.Id, user.Email, user.EmailConfirmed))
+                : AuthenticationRequired();
+        }
+        catch (Exception failure) when (IdentityWriteFailure.IsPersistenceFailure(failure))
+        {
+            return Problem(503, "current_user_unavailable", "Current user information is temporarily unavailable.");
+        }
+    }
+
+    private sealed record CurrentUserResponse(string Id, string? Email, bool EmailConfirmed);
 
     private static async Task<IResult> LoginAsync(HttpContext context, IAntiforgery antiforgery, UserManager<IdentityUser> users,
         SignInManager<IdentityUser> signIn, IOptions<IdentityOptions> identityOptions, LoginLimits limits, CancellationToken token)

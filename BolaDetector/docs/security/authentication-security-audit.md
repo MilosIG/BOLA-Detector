@@ -1,5 +1,7 @@
 # Platform authentication security audit
 
+Phase 10.3.4 adds a cookie-authenticated `GET /api/auth/me` with a three-field response and `Cache-Control: no-store`. The shared API resolver obtains the project owner and current-user ID from the configured Identity claim. The endpoint rechecks account existence on each call. Stamp changes still take effect at the periodic check. [Current user implementation and verification](../implementation-v10-3-4-current-user-management.md)
+
 Phase 10.3.3 replaces the transitional authentication handler with the Identity application cookie, implements antiforgery-protected login and logout, and adds lockout, throttling and persistent key-ring configuration. See the [implementation and verification record](../implementation-v10-3-3-login-and-session-management.md) for the current controls and deployment limitations.
 
 Phase 10.3.2 removed the legacy `/auth` route group and implemented a bounded, opt-in registration route with throttling and antiforgery. See the [registration implementation guide](../implementation-v10-3-2-user-registration.md) for the current behavior and remaining gates. The findings below preserve the Phase 10.3.1 baseline.

@@ -461,6 +461,8 @@ Registracija je podrazumijevano isključena. Za lokalnu HTTPS provjeru koristi `
 
 Prijava i odjava koriste Identity kolačić i antiforgery token preko HTTPS-a. [Ugovor sesije, lokalna konfiguracija ključeva i MySQL provjera](docs/implementation-v10-3-3-login-and-session-management.md)
 
+`GET /api/auth/me` preko HTTPS-a vraća `id`, `email` i `emailConfirmed` za aktivnu sesiju, odnosno `401` kada sesija nije važeća. Poziv ne zahtijeva antiforgery token. [Ugovor za trenutnog korisnika](docs/implementation-v10-3-4-current-user-management.md)
+
 Git pravila isključuju lokalni direktorij baze i uobičajene formate skripti, dumpova i datoteka baze. Provjeri sadržaj pripremljen za commit jer pravila ignorišu nove datoteke prema putanji i nazivu, a Git i dalje pamti ranije praćene datoteke.
 
 Compose definiše bazu, glavni API i testni API. EF Core mapiranja aplikacionih tabela nalaze se u Infrastructure sloju. [Postupak za Database First reverse engineering](docs/implementation-v10-2-8-ef-core-reverse-engineering.md) opisuje kako ponoviti generisanje u izolovanom direktoriju. Za pokretanje React šablona koristi `cd src/BolaDetector.Web`, `npm install` i `npm run dev`.

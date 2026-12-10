@@ -88,6 +88,7 @@ internal static class AuthenticationHttp
     }
 
     internal static IResult RequireHttps() => Problem(400, "https_required", "Use HTTPS.");
+    internal static IResult AuthenticationRequired() => Problem(401, "authentication_required", "Authentication is required.");
     internal static IResult InvalidAntiforgery() => Problem(400, "invalid_antiforgery", "A valid antiforgery token is required.");
     internal static IResult InvalidEmail() => Problem(400, "invalid_email", "Provide a supported email address.");
     private static IResult InvalidBody() => Problem(400, "invalid_body", "Provide a valid JSON credentials request.");
