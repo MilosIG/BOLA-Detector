@@ -489,6 +489,8 @@ public sealed class SessionTests
             Assert.That(models.StatusCode, Is.EqualTo(HttpStatusCode.OK));
             using var modelPage = JsonDocument.Parse(await models.Content.ReadAsStringAsync(token));
             Assert.That(modelPage.RootElement.GetProperty("nextBeforeVersion").GetUInt32(), Is.EqualTo(2));
+            await VerifyConfigurationLifecycleAsync(firstBrowser, secondBrowser, path, sameName.Headers.Location!.OriginalString,
+                firstProject.Id, renamed, expectedTime, token);
         }
         finally
         {
@@ -509,6 +511,9 @@ public sealed class SessionTests
                 var ownedKeys = db.Projects.Where(row => owners.Contains(row.OwnerUserId)).Select(row => row.ProjectId);
                 foreach (var key in keys)
                 {
+                    await db.Set<BolaDetector.Infrastructure.Persistence.DetectionConfigurationVersionEntity>()
+                        .Where(row => row.ProjectId == key && ownedKeys.Contains(row.ProjectId))
+                        .ExecuteDeleteAsync(cleanup.Token);
                     await db.Set<BolaDetector.Infrastructure.Persistence.OpenapiSpecificationVersionEntity>()
                         .Where(row => row.ProjectId == key && ownedKeys.Contains(row.ProjectId))
                         .ExecuteDeleteAsync(cleanup.Token);
@@ -521,6 +526,99 @@ public sealed class SessionTests
             await CleanupAsync(app, userNames, keys, cleanup.Token);
             Assert.That(await MySqlPersistenceTests.SnapshotDatabaseAsync(connection, cleanup.Token), Is.EqualTo(baseline));
         }
+    }
+
+    private static async Task VerifyConfigurationLifecycleAsync(HttpClient owner, HttpClient other, string project, string sibling,
+        Guid id, string name, DateTime createdAt, CancellationToken token)
+    {
+        const string json = AuthorizationModelApiTests.Json;
+        var models = project + "/authorization-models";
+        var specifications = project + "/openapi-specifications";
+        var configurations = project + "/detection-configurations";
+        var bytes = Encoding.UTF8.GetBytes(DetectionConfigurationApiTests.Specification);
+        using var uploaded = await OpenApiSpecificationTests.UploadAsync(owner, specifications, bytes, "application/json", token);
+        await OpenApiSpecificationTests.CheckVersionAsync(uploaded, HttpStatusCode.Created, id, 4, "json", bytes);
+        var mapped = Input(1, 4, DetectionConfigurationApiTests.Mapping);
+        var direct = Input(1, null, json);
+        using var dryRun = await SubmitAsync(owner, configurations + "/validate", mapped);
+        Assert.That(dryRun.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(await dryRun.Content.ReadAsStringAsync(token), Is.EqualTo("{\"valid\":true}"));
+        using var empty = await ReadAsync(configurations);
+        Assert.That(empty.RootElement.GetProperty("items").GetArrayLength(), Is.Zero);
+        using var crossProject = await SubmitAsync(owner, sibling + "/detection-configurations/validate", mapped);
+        await ProjectReadTests.AssertProblemAsync(crossProject, 422, "invalid_version_reference");
+        using var created = await SubmitAsync(owner, configurations, mapped);
+        Assert.That(created.StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        Assert.That(created.Headers.Location?.OriginalString, Is.EqualTo(configurations + "/1"));
+        using var duplicate = await SubmitAsync(owner, configurations, mapped);
+        Assert.That(duplicate.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        using var directCreated = await SubmitAsync(owner, configurations, direct);
+        Assert.That(directCreated.StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        Assert.That(directCreated.Headers.Location?.OriginalString, Is.EqualTo(configurations + "/2"));
+        using var history = await ReadAsync(configurations + "/1");
+        Assert.That(history.RootElement.GetProperty("authorizationModelVersion").GetUInt32(), Is.EqualTo(1));
+        Assert.That(history.RootElement.GetProperty("openApiSpecificationVersion").GetUInt32(), Is.EqualTo(4));
+        using var page = await ReadAsync(configurations + "?limit=1");
+        Assert.That(page.RootElement.GetProperty("nextBeforeVersion").GetUInt32(), Is.EqualTo(2));
+        Assert.That(page.RootElement.GetProperty("items")[0].TryGetProperty("configuration", out _), Is.False);
+        using var continuation = await ReadAsync(configurations + "?limit=1&beforeVersion=2");
+        Assert.That(continuation.RootElement.GetProperty("items")[0].GetProperty("version").GetUInt32(), Is.EqualTo(1));
+        Assert.That(continuation.RootElement.GetProperty("nextBeforeVersion").ValueKind, Is.EqualTo(JsonValueKind.Null));
+
+        using var foreignDetail = await other.GetAsync(configurations + "/1", token);
+        using var foreignValidate = await SubmitAsync(other, configurations + "/validate", mapped);
+        using var foreignWrite = await SubmitAsync(other, configurations, mapped);
+        using var foreignRename = await other.PatchAsJsonAsync(project, new { name = "Unavailable" }, token);
+        using var foreignRestore = await other.PostAsync(project + "/restore", null, token);
+        using var missing = await other.GetAsync($"/api/projects/{Guid.NewGuid():D}/detection-configurations/1", token);
+        foreach (var response in new[] { foreignDetail, foreignValidate, foreignWrite, foreignRename, foreignRestore, missing })
+            await ProjectReadTests.AssertProblemAsync(response, 404, "project_not_found");
+        Assert.That(await foreignDetail.Content.ReadAsStringAsync(token), Is.EqualTo(await missing.Content.ReadAsStringAsync(token)));
+
+        using var archive = await owner.PostAsync(project + "/archive", null, token);
+        await ProjectMutationTests.CheckDetailsAsync(archive, name, createdAt, id, createdAt);
+        using var blockedConfiguration = await SubmitAsync(owner, configurations, mapped);
+        using var blockedValidation = await SubmitAsync(owner, configurations + "/validate", mapped);
+        using var blockedModelValidation = await SubmitAsync(owner, models + "/validate", AuthorizationModelApiTests.Envelope(json));
+        foreach (var response in new[] { blockedConfiguration, blockedValidation, blockedModelValidation })
+            await ProjectReadTests.AssertProblemAsync(response, 409, "project_archived");
+        using var archivedHistory = await ReadAsync(configurations + "/1");
+        Assert.That(archivedHistory.RootElement.GetRawText(), Is.EqualTo(history.RootElement.GetRawText()));
+        using var restore = await owner.PostAsync(project + "/restore", null, token);
+        await ProjectMutationTests.CheckDetailsAsync(restore, name, null, id, createdAt);
+
+        var nextBytes = Encoding.UTF8.GetBytes(DetectionConfigurationApiTests.Specification + "\n");
+        using var nextSpecification = await OpenApiSpecificationTests.UploadAsync(owner, specifications, nextBytes, "application/json", token);
+        await OpenApiSpecificationTests.CheckVersionAsync(nextSpecification, HttpStatusCode.Created, id, 5, "json", nextBytes);
+        var newerModel = AuthorizationModelApiTests.Envelope(json.Replace("\"member\"", "\"reader\"", StringComparison.Ordinal));
+        using var nextModel = await SubmitAsync(owner, models, newerModel);
+        Assert.That(nextModel.StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        Assert.That(nextModel.Headers.Location?.OriginalString, Is.EqualTo(models + "/3"));
+        using var afterRestore = await SubmitAsync(owner, configurations, Input(3, 5, DetectionConfigurationApiTests.Mapping));
+        Assert.That(afterRestore.StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        Assert.That(afterRestore.Headers.Location?.OriginalString, Is.EqualTo(configurations + "/3"));
+        using var unchanged = await ReadAsync(configurations + "/1");
+        Assert.That(unchanged.RootElement.GetRawText(), Is.EqualTo(history.RootElement.GetRawText()));
+
+        Task<HttpResponseMessage> SubmitAsync(HttpClient browser, string path, string payload) =>
+            AuthorizationModelApiTests.SubmitAsync(browser, path, payload, token: token);
+
+        async Task<JsonDocument> ReadAsync(string path)
+        {
+            using var response = await owner.GetAsync(path, token);
+            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            Assert.That(response.Headers.CacheControl?.NoStore, Is.True);
+            return JsonDocument.Parse(await response.Content.ReadAsStringAsync(token));
+        }
+
+        static string Input(uint model, uint? specification, string configuration) =>
+            JsonSerializer.Serialize(new
+            {
+                schemaVersion = 1,
+                authorizationModelVersion = model,
+                openApiSpecificationVersion = specification,
+                configuration = System.Text.Json.Nodes.JsonNode.Parse(configuration)
+            });
     }
 
     private static async Task ReportProjectReadPlansAsync(MySqlConnection connection, string owner, DateTime createdAt, Guid id,

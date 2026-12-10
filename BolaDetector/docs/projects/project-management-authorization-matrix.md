@@ -19,7 +19,7 @@ The platform independently authenticates the Identity application cookie and res
 
 An allow decision assumes valid transport and command input. HTTPS and antiforgery remain mandatory for unsafe requests. For individual resource operations, validate identity before checking existence. Return the same project `404` code, title and response structure for nonexistent and other-owner projects. Return `409 project_archived` only after ownership is established. An owned project with an absent version returns `404 version_not_found`. A missing or cross-project dependency returns the same scoped `422 invalid_version_reference` after the owner and active-state checks. Keep diagnostics safe and avoid treating uniform responses as a timing guarantee. Reserve `403` for non-resource permission denials where disclosure is acceptable.
 
-## Existing and proposed enforcement
+## Enforcement
 
 - **Existing HTTP enforcement.** Both collection views use the application cookie and a database-filtered owner query with no per-project authorization calls. Creation requires the cookie and antiforgery, derives the owner from the authenticated identity and checks account existence at the insert boundary. Details applies Read through the existing handler with a single owner-scoped projection.
 - **Existing reusable requirement.** `ProjectOwnerHandler` authorizes Read in either state and Append for active projects. It denies unsupported operations.
