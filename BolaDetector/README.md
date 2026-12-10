@@ -477,6 +477,8 @@ Vlasnik može učitati OpenAPI 3.0.x specifikaciju u JSON ili YAML formatu, preg
 
 Vlasnik može validirati i sačuvati nepromjenljivu verziju autorizacionog modela. Validacija koristi postojeća pravila detektora bez izvršavanja zahtjeva prema ciljnom API-ju. [Ugovor i provjera autorizacionih modela](docs/implementation-v10-4-6-authorization-model-management.md)
 
+Vlasnik može validirati i sačuvati nepromjenljivu konfiguraciju detekcije povezanu sa tačno odabranim verzijama modela i specifikacije. Validacija se izvodi bez mrežnih poziva. [Ugovor i provjera konfiguracija detekcije](docs/implementation-v10-4-7-detection-configuration-management.md)
+
 Git pravila isključuju lokalni direktorij baze i uobičajene formate skripti, dumpova i datoteka baze. Provjeri sadržaj pripremljen za commit jer pravila ignorišu nove datoteke prema putanji i nazivu, a Git i dalje pamti ranije praćene datoteke.
 
 Compose definiše bazu, glavni API i testni API. EF Core mapiranja aplikacionih tabela nalaze se u Infrastructure sloju. [Postupak za Database First reverse engineering](docs/implementation-v10-2-8-ef-core-reverse-engineering.md) opisuje kako ponoviti generisanje u izolovanom direktoriju. Za pokretanje React šablona koristi `cd src/BolaDetector.Web`, `npm install` i `npm run dev`.

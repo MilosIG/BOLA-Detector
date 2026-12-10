@@ -110,6 +110,22 @@ internal sealed class EfProjectPersistence(IDbContextFactory<BolaDbContext> cont
             configuration.OpenapiVersionNo = existing.VersionNo;
         }
 
+        if (configuration.AuthorizationModelVersion is null && configuration.OpenapiSpecificationVersion is null)
+        {
+            var input = new ConfigurationInput(configuration.SchemaVersion, configuration.AuthorizationVersionNo,
+                configuration.OpenapiVersionNo, versions.ConfigurationJson);
+            var digest = ManageDetectionConfigurations.ComputeDigest(input);
+            var managed = await context.Set<DetectionConfigurationVersionEntity>().AsNoTracking().SingleOrDefaultAsync(row =>
+                row.ProjectId == key && row.SchemaVersion == input.SchemaVersion && row.ContentSha256 == digest, cancellationToken);
+            if (managed is not null)
+            {
+                if (managed.VersionNo != versions.Version || !EfDetectionConfigurationStore.Matches(managed, input))
+                    throw new InvalidOperationException("The existing configuration is incompatible with the bundle version or content.");
+
+                return;
+            }
+        }
+
         context.Add(configuration);
         await context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);

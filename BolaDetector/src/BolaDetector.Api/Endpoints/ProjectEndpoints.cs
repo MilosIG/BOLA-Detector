@@ -22,6 +22,7 @@ public static class ProjectEndpoints
         projects.MapPost("/{projectId}/restore", ProjectMutationEndpoints.RestoreAsync);
         projects.MapOpenApiSpecs();
         projects.MapAuthorizationModels();
+        projects.MapDetectionConfigurations();
         return endpoints;
     }
 

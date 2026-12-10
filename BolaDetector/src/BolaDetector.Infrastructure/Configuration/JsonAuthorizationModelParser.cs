@@ -31,7 +31,7 @@ public sealed class JsonAuthorizationModelParser : IAuthorizationModelParser
         }
     }
 
-    private static void CheckContent(JsonElement node, CancellationToken token, ref int remaining)
+    internal static void CheckContent(JsonElement node, CancellationToken token, ref int remaining)
     {
         token.ThrowIfCancellationRequested();
         if (--remaining < 0 || (node.ValueKind == JsonValueKind.Array && node.GetArrayLength() > 4096))

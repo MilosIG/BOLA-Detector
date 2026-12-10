@@ -1,17 +1,17 @@
 # Project management architecture
 
-Phase 10.4.1 design for the local backend, with the implementation inventory updated for Phase 10.4.6. The [HTTP contract](project-management-api-contract.md) and [authorization matrix](project-management-authorization-matrix.md) describe proposed behavior unless a row identifies current behavior.
+Phase 10.4.1 design for the local backend, with the implementation inventory updated through Phase 10.4.7. The [HTTP contract](project-management-api-contract.md) and [authorization matrix](project-management-authorization-matrix.md) define the public routes and access rules.
 
 ## Current implementation
 
 | Surface | Implemented | Gap |
 | --- | --- | --- |
 | HTTP collection | `GET /api/projects` uses the cookie caller and a database owner predicate. The legacy path populates `ApiProject.Id` and `Name`. Explicit `view=managed` adds state filtering and bounded keyset pagination. | Legacy responses remain unbounded and unordered and keep the two empty placeholder fields. |
-| Ownership policy and detail | `ProjectOwnerHandler` supports Read, Append and ChangeLifecycle. Details reuses Read with a single owner-scoped projection for either archive state. `PlatformErrorMiddleware` sanitizes unhandled pre-response failures. | Public version management remains pending. |
+| Ownership policy and detail | `ProjectOwnerHandler` supports Read, Append and ChangeLifecycle. Details reuses Read with a single owner-scoped projection for either archive state. `PlatformErrorMiddleware` sanitizes unhandled pre-response failures. | Public version management uses shared owner and lifecycle admission. |
 | Project creation and lifecycle | Creation assigns the trusted owner, ID and timestamp. Rename, archive and restore now operate under the shared project-row lock. Creation's `Location` points to details. | Live concurrency validation remains open for Phase 10.4.4. |
-| Specification, model and bundle persistence | The OpenAPI and authorization model APIs admit bounded documents and store immutable, separately allocated versions. A bundle uses its supplied configuration number and can reference exact existing same-project specification and model versions. | Public detection configuration management remains pending. |
+| Specification, model and configuration persistence | Each public version collection admits bounded documents and allocates immutable versions independently. A configuration binds exact same-project dependency keys. | The bundle keeps its supplied configuration number and can reuse exact same-project versions. |
 | Internal report persistence | `IPreparedReportPersistence` stores project-scoped historical or analysis graphs. Active-owner and configuration checks occur during the transaction. Scoped foreign keys and graph validation constrain associations. | Its active-owner guard must coordinate with archive before archive becomes reachable. |
-| Preparation | `IOpenApiInspector`, discovery, mapping, coverage, planning and stage consistency checks exist. `ConfigurationValidator` and `ValidatedDetectionConfiguration` validate and freeze detection input. `ValidateOpenApiWorkflow` uses file-oriented entry points. | Web admission needs bounded in-memory input and trusted version resolution. Existing preparation and validation can be composed through narrow ports. |
+| Preparation | `ConfigurationValidator` and `ValidatedDetectionConfiguration` validate and freeze detection input. The web workflow reuses in-memory OpenAPI inspection, discovery, mapping, coverage, logical planning and stage consistency checks. | `ValidateOpenApiWorkflow` retains the existing file-oriented entry points. |
 
 ## Domain and lifecycle
 

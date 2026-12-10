@@ -1,6 +1,6 @@
 # Project management HTTP contract
 
-The project routes, OpenAPI specification versions and authorization model versions are implemented. Detection configuration version routes remain proposed. The [authorization matrix](project-management-authorization-matrix.md) defines the lifecycle decisions and the [architecture](project-management-architecture.md) defines the storage boundaries.
+The project, OpenAPI specification, authorization model and detection configuration routes are implemented. The [authorization matrix](project-management-authorization-matrix.md) defines the lifecycle decisions and the [architecture](project-management-architecture.md) defines the storage boundaries.
 
 ## Common rules
 
@@ -63,6 +63,7 @@ The paths below are relative to `/api/projects/{projectId}`. Version reads admit
 | `POST /authorization-models/validate` | Same envelope as creation. Validate the current scope and model without making any persistence write or allocating a version. | `200` with `{"valid":true}` for accepted input. Invalid content uses the common `422` envelope. |
 | `GET /authorization-models`, `GET /authorization-models/{version}` | No body. Collection takes bounded version paging. | `200` with a page of summaries or a single `ModelVersion` with `model`. |
 | `POST /detection-configurations` | `{"schemaVersion":1,"authorizationModelVersion":3,"openApiSpecificationVersion":null,"configuration":{...}}` illustrates the envelope. Require both reference properties and permit explicit null for OpenAPI. Resolve dependencies within the project before admission and recheck inside the transaction. | `201` with `ConfigurationVersion` and item location or `200` with the verified existing version. |
+| `POST /detection-configurations/validate` | Same envelope and active-owner admission as creation. Checks the exact same-project dependencies and content without a write or version allocation. | `200` with `{"valid":true}` for admitted input. |
 | `GET /detection-configurations`, `GET /detection-configurations/{version}` | No body. Collection takes bounded version paging. | `200` with a page of summaries or a single `ConfigurationVersion` with `configuration`. |
 
 Every version summary has `projectId`, `version`, `createdAt` and the persisted `contentSha256` as 64 lowercase hexadecimal digits. `SpecificationVersion` adds `format` and `contentLength`. `ModelVersion` adds `schemaVersion`. `ConfigurationVersion` adds `schemaVersion`, `authorizationModelVersion` and nullable `openApiSpecificationVersion`. Lists and POST receipts carry summary fields only. JSON item responses include the relevant stored object, omitting secrets and internal provenance. The stored JSON digest is an admission identifier and is not promised to match JSON reserialized for download.

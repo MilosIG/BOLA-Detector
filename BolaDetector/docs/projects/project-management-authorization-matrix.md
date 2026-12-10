@@ -14,7 +14,7 @@ The platform independently authenticates the Identity application cookie and res
 | List or read OpenAPI version metadata or content | N/A | Allow | Allow | `404` | `404` | `401` |
 | Create or validate authorization model version | N/A | Allow | `409` | `404` | `404` | `401` |
 | List or read authorization model versions | N/A | Allow | Allow | `404` | `404` | `401` |
-| Create detection configuration version | N/A | Allow | `409` | `404` | `404` | `401` |
+| Create or validate detection configuration version | N/A | Allow | `409` | `404` | `404` | `401` |
 | List or read detection configuration versions | N/A | Allow | Allow | `404` | `404` | `401` |
 
 An allow decision assumes valid transport and command input. HTTPS and antiforgery remain mandatory for unsafe requests. For individual resource operations, validate identity before checking existence. Return the same project `404` code, title and response structure for nonexistent and other-owner projects. Return `409 project_archived` only after ownership is established. An owned project with an absent version returns `404 version_not_found`. A missing or cross-project dependency returns the same scoped `422 invalid_version_reference` after the owner and active-state checks. Keep diagnostics safe and avoid treating uniform responses as a timing guarantee. Reserve `403` for non-resource permission denials where disclosure is acceptable.
@@ -23,6 +23,6 @@ An allow decision assumes valid transport and command input. HTTPS and antiforge
 
 - **Existing HTTP enforcement.** Both collection views use the application cookie and a database-filtered owner query with no per-project authorization calls. Creation requires the cookie and antiforgery, derives the owner from the authenticated identity and checks account existence at the insert boundary. Details applies Read through the existing handler with a single owner-scoped projection.
 - **Existing reusable requirement.** `ProjectOwnerHandler` authorizes Read in either state and Append for active projects. It denies unsupported operations.
-- **Proposed version integration.** Use Read for version retrieval with an owner-scoped projection. Reuse Append for version creation. For a dry-run model validation use the same active-owner eligibility check and report eligibility observed at admission.
+- **Version enforcement.** Version retrieval uses Read and an owner-scoped projection. For dry-run validation the API checks active-owner eligibility at admission. Version creation rechecks it under the project lock.
 - **Implemented lifecycle enforcement.** `ChangeLifecycle` admits owners in both states for archive and restore. Rename uses Read for ownership preflight and checks active state under the project lock. Append remains active-only. Lifecycle authorization grants no additional edits or writes to child resources.
 - **Final boundary.** A policy decision can reject early. Existing-project mutations recheck scope and eligibility against the locked project row. Child queries use the actual project and version key. Creation uses the authenticated owner and the restrictive owner FK. The database uses the existing Identity collation. Knowing a project or version identifier grants no permissions.
