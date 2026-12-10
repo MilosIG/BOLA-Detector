@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Security.Cryptography;
+using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using BolaDetector.Api.Authorization;
@@ -69,6 +70,8 @@ public sealed class MySqlPersistenceTests
             await projectStore.CreateAsync(owner, project, "Persistence fixture", Timestamp, token);
             await projectStore.CreateAsync(otherOwner, otherProject, "Independent fixture", Timestamp, token);
             var principalFactory = scope.ServiceProvider.GetRequiredService<IUserClaimsPrincipalFactory<IdentityUser>>();
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>();
+            var accessReader = scope.ServiceProvider.GetRequiredService<IProjectAccessReader>();
             await using (var accounts = await factory.CreateDbContextAsync(token))
             {
                 var actualOwner = await accounts.Users.AsNoTracking().SingleAsync(row => row.Id == owner, token);
@@ -78,6 +81,18 @@ public sealed class MySqlPersistenceTests
                     await principalFactory.CreateAsync(actualOwner), access), Is.True);
                 Assert.That(await ProjectAuthorizationTests.IsAllowedAsync(scope.ServiceProvider,
                     await principalFactory.CreateAsync(actualOther), access), Is.False);
+
+                // Exercise MySQL comparison using synthetic aliases without treating them as authenticated IDs.
+                foreach (var alias in new[] { owner.ToUpperInvariant(), "pháse" + owner["phase".Length..] })
+                {
+                    var resolved = await users.FindByIdAsync(alias);
+                    Assert.That(resolved?.Id, Is.EqualTo(owner));
+                    var canonical = await principalFactory.CreateAsync(resolved!);
+                    Assert.That(canonical.FindFirstValue(ClaimTypes.NameIdentifier), Is.EqualTo(owner));
+                    Assert.That(await accessReader.FindOwnedAsync(alias, project, token),
+                        Is.EqualTo(new ProjectAccessMetadata(project, false)));
+                    Assert.That(await accessReader.FindOwnedAsync(alias, otherProject, token), Is.Null);
+                }
             }
 
             Assert.That(await ProjectAuthorizationTests.IsAllowedAsync(scope.ServiceProvider, owner, Guid.NewGuid(), token: token), Is.False);

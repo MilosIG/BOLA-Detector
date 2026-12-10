@@ -18,6 +18,7 @@ builder.Services.AddPlatformRegistration();
 builder.Services.AddSingleton<IAuthorizationOracle, AuthorizationOracle>();
 builder.Services.AddSingleton<IOpenApiImporter, OpenApiImporter>();
 var app = builder.Build();
+app.UseMiddleware<PlatformErrorMiddleware>();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapPlatformEndpoints();

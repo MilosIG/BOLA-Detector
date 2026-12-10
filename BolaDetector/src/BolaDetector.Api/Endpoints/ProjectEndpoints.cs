@@ -9,9 +9,10 @@ public static class ProjectEndpoints
 {
     public static IEndpointRouteBuilder MapProjectEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/api/projects", async (ClaimsPrincipal principal, CurrentPlatformUser currentUser,
+        endpoints.MapGet("/api/projects", async (HttpContext context, ClaimsPrincipal principal, CurrentPlatformUser currentUser,
             IApiProjectReader projects, CancellationToken ct) =>
         {
+            context.Response.Headers.CacheControl = "no-store";
             var ownerId = currentUser.ResolveId(principal);
             if (ownerId is null)
             {

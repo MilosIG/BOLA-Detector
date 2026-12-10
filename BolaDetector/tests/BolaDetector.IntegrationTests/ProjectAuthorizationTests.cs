@@ -41,12 +41,15 @@ public sealed class ProjectAuthorizationTests
             configure: services => ReplaceReader(services, project, archived: false));
         await using var first = factory.Services.CreateAsyncScope();
         await using var second = factory.Services.CreateAsyncScope();
-        var decisions = await Task.WhenAll(
-            IsAllowedAsync(first.ServiceProvider, Owner, project),
-            IsAllowedAsync(second.ServiceProvider, Other, project));
+        foreach (var operation in new[] { ProjectAccessOperation.Read, ProjectAccessOperation.Append })
+        {
+            var decisions = await Task.WhenAll(
+                IsAllowedAsync(first.ServiceProvider, Owner, project, operation),
+                IsAllowedAsync(second.ServiceProvider, Other, project, operation));
 
-        Assert.That(decisions, Is.EqualTo(new[] { true, false }));
-        Assert.That(await IsAllowedAsync(first.ServiceProvider, Owner, Guid.NewGuid()), Is.False);
+            Assert.That(decisions, Is.EqualTo(new[] { true, false }));
+            Assert.That(await IsAllowedAsync(first.ServiceProvider, Owner, Guid.NewGuid(), operation), Is.False);
+        }
     }
 
     [TestCase(null, Owner)]
@@ -67,6 +70,7 @@ public sealed class ProjectAuthorizationTests
 
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, authenticationType));
         Assert.That(await IsAllowedAsync(scope.ServiceProvider, principal, new ProjectAccess(project, ProjectAccessOperation.Read)), Is.False);
+        Assert.That(await IsAllowedAsync(scope.ServiceProvider, principal, new ProjectAccess(project, ProjectAccessOperation.Append)), Is.False);
         Assert.That(((FixtureProjectReader)scope.ServiceProvider.GetRequiredService<IProjectAccessReader>()).LastToken, Is.Null);
     }
 

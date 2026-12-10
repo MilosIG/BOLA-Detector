@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
@@ -64,6 +65,7 @@ public sealed class CurrentUserTests
             AssertUserAsync(second, Me, "fixture-second", "second@example.invalid", true));
         using var projects = await first.GetAsync("/api/projects?ownerId=fixture-second");
         Assert.That(projects.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(projects.Headers.CacheControl?.NoStore, Is.True);
         using var json = JsonDocument.Parse(await projects.Content.ReadAsStringAsync());
         Assert.That(json.RootElement.EnumerateArray().Single().GetProperty("name").GetString(), Is.EqualTo("fixture-first"));
     }
@@ -87,6 +89,51 @@ public sealed class CurrentUserTests
         await AssertUserAsync(browser, Me, "fixture-first", "first@example.invalid", false);
         time.Advance(TimeSpan.FromMinutes(6));
         await AssertUnauthorizedAsync(browser);
+    }
+
+    [Test]
+    public async Task BearerAndDetectionCredentialsDoNotAuthenticatePlatformEndpoints()
+    {
+        await using var factory = CreateFactory();
+        using var browser = CreateClient(factory);
+        var schemes = factory.Services.GetRequiredService<IAuthenticationSchemeProvider>();
+        Assert.That((await schemes.GetDefaultAuthenticateSchemeAsync())?.Name, Is.EqualTo(IdentityConstants.ApplicationScheme));
+        Assert.That((await schemes.GetAllSchemesAsync()).Select(scheme => scheme.HandlerType),
+            Is.All.EqualTo(typeof(CookieAuthenticationHandler)));
+        browser.DefaultRequestHeaders.Add("Authorization", "Bearer synthetic-token");
+        browser.DefaultRequestHeaders.Add("X-Test-User", "fixture-first");
+        await AssertUnauthorizedAsync(browser);
+        using var projects = await browser.GetAsync("/api/projects");
+        Assert.That(projects.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        Assert.That(projects.Headers.Location, Is.Null);
+        using var logout = await browser.PostAsync("/api/auth/logout", null);
+        Assert.That(logout.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+    }
+
+    [TestCase("/api/projects", false, "fixture-store-failure", 503, "platform_unavailable")]
+    [TestCase("/api/auth/me", true, "fixture-store-failure", 503, "platform_unavailable")]
+    [TestCase("/api/projects", false, "fixture-unexpected-failure", 500, "internal_error")]
+    public async Task UnhandledFailuresReturnSanitizedResponses(string path, bool duringStampValidation,
+        string id, int status, string code)
+    {
+        var time = new FixtureClock(DateTimeOffset.UtcNow);
+        await using var factory = CreateFactory(time);
+        using var browser = CreateClient(factory);
+        browser.DefaultRequestHeaders.Add("Cookie", Ticket(factory, id, time.GetUtcNow()));
+        if (duringStampValidation)
+        {
+            time.Advance(TimeSpan.FromMinutes(6));
+        }
+
+        using var response = await browser.GetAsync(path);
+        Assert.That((int)response.StatusCode, Is.EqualTo(status));
+        Assert.That(response.Headers.CacheControl?.NoStore, Is.True);
+        Assert.That(response.Headers.Location, Is.Null);
+        Assert.That(response.Content.Headers.ContentType?.MediaType, Is.EqualTo("application/problem+json"));
+        var body = await response.Content.ReadAsStringAsync();
+        using var json = JsonDocument.Parse(body);
+        Assert.That(json.RootElement.GetProperty("code").GetString(), Is.EqualTo(code));
+        Assert.That(body, Does.Not.Contain("synthetic diagnostic").And.Not.Contain("Exception"));
     }
 
     [Test]
@@ -166,7 +213,12 @@ public sealed class CurrentUserTests
     private sealed class FixtureProjectReader : IApiProjectReader
     {
         public Task<IReadOnlyList<ApiProject>> ReadAsync(string trustedOwnerId, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<ApiProject>>([new ApiProject { Name = trustedOwnerId }]);
+            trustedOwnerId switch
+            {
+                "fixture-store-failure" => throw new DbUpdateException("synthetic diagnostic"),
+                "fixture-unexpected-failure" => throw new InvalidOperationException("synthetic diagnostic"),
+                _ => Task.FromResult<IReadOnlyList<ApiProject>>([new ApiProject { Name = trustedOwnerId }])
+            };
     }
 
     private sealed class FixtureUserStore : IUserSecurityStampStore<IdentityUser>
@@ -174,6 +226,7 @@ public sealed class CurrentUserTests
         public Task<IdentityUser?> FindByIdAsync(string userId, CancellationToken cancellationToken) =>
             Task.FromResult<IdentityUser?>(userId switch
             {
+                "fixture-store-failure" => throw new DbUpdateException("synthetic diagnostic"),
                 "fixture-first" => new IdentityUser { Id = userId, Email = "first@example.invalid", SecurityStamp = "fixture" },
                 "fixture-second" => new IdentityUser { Id = userId, Email = "second@example.invalid", EmailConfirmed = true },
                 _ => null

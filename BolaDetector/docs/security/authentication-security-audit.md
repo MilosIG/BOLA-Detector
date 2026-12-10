@@ -1,5 +1,7 @@
 # Platform authentication security audit
 
+Phase 10.3.6 validated the current cookie and project authorization surface, corrected exception-response and project-cache handling, and recorded the remaining physical database and deployment checks. [Validation and acceptance report](../implementation-v10-3-6-authentication-and-authorization-validation.md)
+
 Phase 10.3.5 adds reusable project authorization based on persisted ownership and archive state. The collection retains its owner predicate, and persistence rechecks ownership for writes. Individual resource HTTP responses and timing checks remain future work. [Resource-based authorization implementation and verification](../implementation-v10-3-5-resource-based-authorization.md)
 
 Phase 10.3.4 adds a cookie-authenticated `GET /api/auth/me` with a three-field response and `Cache-Control: no-store`. The shared API resolver obtains the project owner and current-user ID from the configured Identity claim. The endpoint rechecks account existence on each call. Stamp changes still take effect at the periodic check. [Current user implementation and verification](../implementation-v10-3-4-current-user-management.md)
