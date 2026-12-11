@@ -1,6 +1,6 @@
 # Managed detection run lifecycle
 
-**Proposed.** This policy applies to `managed` rows. Existing imported and analysis rows, including historical `unknown`, retain their stored meaning.
+**Submission implemented.** Phase 10.5.2 creates `managed/submitted` rows with `createdAt` and unset start and finish timestamps. The transitions below are proposals. Existing imported and analysis rows, including historical `unknown`, retain their stored meaning.
 
 ```mermaid
 stateDiagram-v2
@@ -15,7 +15,7 @@ stateDiagram-v2
 
 | Current | Event and guard | Next |
 | --- | --- | --- |
-| None | Active owner, exact admitted configuration, durable insert | `submitted` |
+| None | Active owner, exact existing project configuration, durable insert | `submitted` |
 | `submitted` | Trusted executor claims under active project lock | `running` |
 | `submitted` | Owner cancellation wins the state update, either archive state | `cancelled` |
 | `running` | Required profile outcome durably recorded | `completed` |

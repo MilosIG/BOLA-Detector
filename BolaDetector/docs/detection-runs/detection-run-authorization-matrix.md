@@ -1,6 +1,6 @@
 # Detection run authorization
 
-**Proposed.** Reuse the Identity application cookie, configured principal ID, existing project-owner boundary, HTTPS, no-store and POST antiforgery. Worker identity is a trusted host capability with narrowly scoped ports. Neither modeled identities nor caller-supplied actor or owner claims grant platform authority.
+**Submission implemented.** It uses the Identity application cookie, configured principal ID, existing project-owner boundary, HTTPS, no-store and POST antiforgery. Other operations and the worker identity are proposed. Neither modeled identities nor caller-supplied actor or owner claims grant platform authority.
 
 | Operation | Active owner | Archived owner | Authenticated non-owner | Unauthenticated | Trusted internal execution |
 | --- | --- | --- | --- | --- | --- |

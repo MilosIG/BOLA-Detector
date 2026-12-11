@@ -23,6 +23,7 @@ public static class ProjectEndpoints
         projects.MapOpenApiSpecs();
         projects.MapAuthorizationModels();
         projects.MapDetectionConfigurations();
+        projects.MapPost("/{projectId}/detection-runs", DetectionRunCreationEndpoint.CreateAsync);
         return endpoints;
     }
 

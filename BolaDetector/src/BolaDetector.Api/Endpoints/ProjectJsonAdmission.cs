@@ -10,10 +10,11 @@ internal static class ProjectJsonAdmission
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
     internal static async Task<(T? Input, IResult? Error)> ReadAsync<T>(HttpRequest request, int maximumBytes,
-        Func<JsonElement, T?> read, Func<IResult> invalid, CancellationToken token) where T : class
+        Func<JsonElement, T?> read, Func<IResult> invalid, CancellationToken token,
+        string sizeLimitMessage = "The request exceeds the 1 MiB limit.") where T : class
     {
         if (request.ContentLength > maximumBytes)
-            return (null, TooLarge());
+            return (null, Problem(413, "body_too_large", sizeLimitMessage));
 
         if (!MediaTypeHeaderValue.TryParse(request.ContentType, out var mediaType) ||
             !mediaType.MediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase) ||
@@ -25,7 +26,7 @@ internal static class ProjectJsonAdmission
         var bytes = new byte[capacity + 1];
         var length = await request.Body.ReadAtLeastAsync(bytes, bytes.Length, false, token);
         if (length > capacity)
-            return (null, TooLarge());
+            return (null, Problem(413, "body_too_large", sizeLimitMessage));
 
         try
         {
@@ -38,6 +39,4 @@ internal static class ProjectJsonAdmission
             return (null, invalid());
         }
     }
-
-    private static IResult TooLarge() => Problem(413, "body_too_large", "The request exceeds the 1 MiB limit.");
 }

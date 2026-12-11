@@ -1,6 +1,6 @@
 # Detection run architecture
 
-**Status: proposed for Phase 10.5.** The project and configuration routes exist. Run management routes, claims and workers are proposals.
+**Status:** Project and configuration routes and the Phase 10.5.2 submission route exist. Run reads, lifecycle transitions, claims and workers are proposals.
 
 ## Existing storage and implementation
 
@@ -22,6 +22,8 @@ The Database First sources are the local schema, the EF configurations and the d
 The local schema and EF mapping agree on kinds `managed`, `historical`, `analysis` and statuses `submitted`, `running`, `completed`, `incomplete`, `failed`, `cancelled`, `unknown`. Checks enforce kind, status, exclusion of managed `unknown` and timestamp chronology when timestamps are present. The database design requires a configuration for managed runs, but neither the local DDL nor EF mapping enforces that condition. The future creation use case must enforce it. Transition rules and state-specific timestamp presence also belong to application policy.
 
 A managed run is a platform-owned, server-identified instance referencing an immutable configuration. Imported historical runs record prior activity. Analysis runs record offline analysis. Executions, findings, resource observations and reports are independently scoped children. `EfPreparedReportPersistence.AppendAsync` constructs a new historical or analysis run and graph, under the active-owner project lock. Its receipt retry is scoped by project, ingestion key and digest. Passing an existing managed run's ID does not attach a report. That path and its historical receipts retain their current contract.
+
+`SubmitDetectionRun` validates trusted scope and allocates the UUID and UTC microsecond timestamp. `IDetectionRunSubmissionStore` provides the atomic submission boundary. `EfDetectionRunSubmissionStore` locks the owner-scoped project before querying the exact configuration's dependency keys, then commits only the new run row. Admission establishes association and leaves content preparation and execution eligibility to a later phase.
 
 ## Layer responsibilities
 

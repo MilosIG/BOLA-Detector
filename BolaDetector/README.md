@@ -483,6 +483,8 @@ Vlasnik može validirati i sačuvati nepromjenljivu konfiguraciju detekcije pove
 
 [Predložena arhitektura i API za pokretanja detekcije](docs/implementation-v10-5-1-detection-run-architecture-and-api-design.md)
 
+Vlasnik aktivnog projekta može prijaviti pokretanje detekcije s tačno odabranom verzijom konfiguracije. Prijava upisuje stanje `submitted`. [Ugovor i provjera prijave pokretanja](docs/implementation-v10-5-2-detection-run-creation.md)
+
 Git pravila isključuju lokalni direktorij baze i uobičajene formate skripti, dumpova i datoteka baze. Provjeri sadržaj pripremljen za commit jer pravila ignorišu nove datoteke prema putanji i nazivu, a Git i dalje pamti ranije praćene datoteke.
 
 Compose definiše bazu, glavni API i testni API. EF Core mapiranja aplikacionih tabela nalaze se u Infrastructure sloju. [Postupak za Database First reverse engineering](docs/implementation-v10-2-8-ef-core-reverse-engineering.md) opisuje kako ponoviti generisanje u izolovanom direktoriju. Za pokretanje React šablona koristi `cd src/BolaDetector.Web`, `npm install` i `npm run dev`.

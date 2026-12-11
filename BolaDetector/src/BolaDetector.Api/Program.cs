@@ -20,6 +20,7 @@ builder.Services.AddScoped<ReadManagedProjects>();
 builder.Services.AddScoped<ManageOpenApiSpecifications>();
 builder.Services.AddScoped<ManageAuthorizationModels>();
 builder.Services.AddScoped<ManageDetectionConfigurations>();
+builder.Services.AddScoped<SubmitDetectionRun>();
 builder.Services.AddSingleton<IManagedConfigurationParser, JsonManagedConfigurationParser>();
 builder.Services.AddSingleton<DiscoverOpenApi>();
 builder.Services.AddSingleton<MapOpenApiAuthorization>();
