@@ -12,7 +12,7 @@ namespace BolaDetector.Api.Endpoints;
 internal static class DetectionRunCreationEndpoint
 {
     internal static async Task<IResult> CreateAsync(string projectId, HttpContext context, CurrentPlatformUser currentUser,
-        IAuthorizationService authorization, IAntiforgery antiforgery, SubmitDetectionRun submit, CancellationToken token)
+        IAuthorizationService authorization, IAntiforgery antiforgery, SubmitDetectionRun submit, LinkGenerator links, CancellationToken token)
     {
         var access = await ResolveAsync(projectId, context, currentUser, authorization, antiforgery, token, Archived());
         if (access.Error is not null)
@@ -29,9 +29,10 @@ internal static class DetectionRunCreationEndpoint
         var result = await submit.ExecuteAsync(access.Owner!, access.Id, input!.ConfigurationVersion, token);
         return result.Status switch
         {
-            // The item URI is reserved until the details endpoint is delivered.
             DetectionRunSubmissionStatus.Created when result.Run is { } run =>
-                Results.Created($"{context.Request.PathBase}/api/projects/{run.ProjectId:D}/detection-runs/{run.RunId:D}", run),
+                Results.Created(links.GetPathByName(context, DetectionRunReadEndpoints.DetailsRoute,
+                    new { projectId = run.ProjectId, runId = run.RunId })
+                    ?? throw new InvalidOperationException("The run details route is unavailable."), run),
             DetectionRunSubmissionStatus.ProjectMissing => ProjectEndpoints.NotFound(),
             DetectionRunSubmissionStatus.ProjectArchived => Archived(),
             DetectionRunSubmissionStatus.ConfigurationMissing =>

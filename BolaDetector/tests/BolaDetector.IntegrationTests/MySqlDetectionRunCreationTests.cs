@@ -1,3 +1,4 @@
+using System.Text;
 using BolaDetector.Application;
 using BolaDetector.Infrastructure;
 using BolaDetector.Infrastructure.Persistence;
@@ -99,6 +100,10 @@ public sealed partial class MySqlPersistenceTests
 
             if (firstOperation == "archive" || secondOperation == "archive")
             {
+                await using var archived = await factory.CreateDbContextAsync(token);
+                var archivedReader = new EfDetectionRunReader(archived);
+                Assert.That(await archivedReader.FindAsync(owner, project, initial.RunId, token), Is.EqualTo(initial));
+                Assert.That(await archivedReader.ListAsync(owner, project, new(100), token), Has.Count.EqualTo(count + 1));
                 var lifecycle = new EfProjectLifecyclePersistence(factory, new CoordinationClock(Timestamp));
                 Assert.That((await lifecycle.RestoreAsync(owner, project, token)).Status, Is.EqualTo(ProjectChangeStatus.Updated));
                 Assert.That((await submit.ExecuteAsync(owner, project, 1, token)).Status, Is.EqualTo(DetectionRunSubmissionStatus.Created));
@@ -123,6 +128,7 @@ public sealed partial class MySqlPersistenceTests
             Assert.That(await fresh.Set<RunLifecycleEntity>().AnyAsync(row => row.ProjectId == key, token), Is.False);
             Assert.That(await fresh.Set<ReportAssessmentEntity>().AnyAsync(row => row.ProjectId == key, token), Is.False);
             Assert.That(await fresh.Set<ReplayArtifactEntity>().AnyAsync(row => row.ProjectId == key, token), Is.False);
+            await VerifyRunReadsAsync(fresh, owner, otherOwner, project, otherProject, initial, historical.RunId, analysis.RunId, managed, token);
 
             async Task<string> WriteAsync(string operation, CoordinationContexts contexts, CancellationToken cancellation)
             {
@@ -160,7 +166,51 @@ public sealed partial class MySqlPersistenceTests
             Assert.That(await SnapshotDatabaseAsync(connection, cleanup.Token), Is.EqualTo(baseline));
         }
 
-        static PreparedProjectVersions Bundle(uint version) =>
-            new(version, null, [], 1, "{\"fixtureModel\":true}", 1, $$"""{"fixtureVersion":{{version}}}""", Timestamp);
+        static PreparedProjectVersions Bundle(uint version) => version == 2
+            ? new(2, "json", [.. Encoding.UTF8.GetBytes(OpenApiSpecificationTests.Json)], 1, "{\"fixtureModel\":false}", 1,
+                "{\"fixtureVersion\":2}", Timestamp)
+            : new(version, null, [], 1, "{\"fixtureModel\":true}", 1, $$"""{"fixtureVersion":{{version}}}""", Timestamp);
+    }
+
+    private static async Task VerifyRunReadsAsync(BolaDbContext fresh, string owner, string otherOwner, Guid project,
+        Guid otherProject, SubmittedDetectionRun initial, Guid historical, Guid analysis, DetectionRunEntity[] managed, CancellationToken token)
+    {
+        var reader = new ReadDetectionRuns(new EfDetectionRunReader(fresh));
+        var expected = managed.OrderByDescending(row => Convert.ToHexString(row.RunId), StringComparer.Ordinal)
+            .Select(row => new Guid(row.RunId, bigEndian: true)).ToArray();
+        var first = await reader.ListAsync(owner, project, new(1, "submitted"), token);
+        Assert.That(first.Items[0].RunId, Is.EqualTo(expected[0]));
+        if (expected.Length > 1)
+        {
+            Assert.That(first.Next, Is.Not.Null);
+            var continuation = await reader.ListAsync(owner, project, new(100, "submitted", after: first.Next), token);
+            Assert.That(continuation.Items.Select(run => run.RunId), Is.EqualTo(expected[1..]));
+        }
+        var filtered = await reader.ListAsync(owner, project, new(100, configurationVersion: 1), token);
+        Assert.That(filtered.Items, Has.Count.EqualTo(managed.Count(run => run.ConfigurationVersionNo == 1)));
+        if (managed.SingleOrDefault(run => run.ConfigurationVersionNo == 2) is { } newer)
+        {
+            var newerRun = await reader.DetailsAsync(owner, project, new Guid(newer.RunId, bigEndian: true), token);
+            Assert.That(newerRun!.AuthorizationModelVersion, Is.EqualTo(2));
+            Assert.That(newerRun.OpenApiSpecificationVersion, Is.EqualTo(2));
+        }
+        Assert.That(await reader.DetailsAsync(owner, project, initial.RunId, token), Is.EqualTo(initial));
+        Assert.That(await reader.DetailsAsync(otherOwner, project, initial.RunId, token), Is.Null);
+        Assert.That(await reader.DetailsAsync(otherOwner, otherProject, initial.RunId, token), Is.Null);
+        Assert.That(await reader.DetailsAsync(owner, project, historical, token), Is.Null);
+        Assert.That(await reader.DetailsAsync(owner, project, analysis, token), Is.Null);
+        Assert.That((await reader.ListAsync(otherOwner, project, new(100), token)).Items, Is.Empty);
+        Assert.That(fresh.ChangeTracker.Entries(), Is.Empty);
+        // Seed a finished state directly in the fixture to verify nullable UTC metadata.
+        var key = project.ToByteArray(bigEndian: true);
+        var runKey = initial.RunId.ToByteArray(bigEndian: true);
+        await fresh.Set<DetectionRunEntity>().Where(row => row.ProjectId == key && row.RunId == runKey)
+            .ExecuteUpdateAsync(fields => fields.SetProperty(row => row.Status, "completed")
+                .SetProperty(row => row.StartedAt, Timestamp).SetProperty(row => row.FinishedAt, Timestamp.AddSeconds(1)), token);
+        var finished = await reader.DetailsAsync(owner, project, initial.RunId, token);
+        Assert.That(finished, Is.EqualTo(initial with { Status = "completed", StartedAt = Timestamp, FinishedAt = Timestamp.AddSeconds(1) }));
+        Assert.That(finished!.StartedAt!.Value.Kind, Is.EqualTo(DateTimeKind.Utc));
+        Assert.That(finished.FinishedAt!.Value.Kind, Is.EqualTo(DateTimeKind.Utc));
+        Assert.That(await reader.DetailsAsync(owner, project, initial.RunId, token), Is.EqualTo(finished));
     }
 }

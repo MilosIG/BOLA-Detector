@@ -1,6 +1,6 @@
 # Detection run authorization
 
-**Submission implemented.** It uses the Identity application cookie, configured principal ID, existing project-owner boundary, HTTPS, no-store and POST antiforgery. Other operations and the worker identity are proposed. Neither modeled identities nor caller-supplied actor or owner claims grant platform authority.
+**Submission and metadata reads implemented.** They use the Identity application cookie, configured principal ID, existing project-owner boundary, HTTPS and no-store. POST requires antiforgery. Lifecycle operations and the worker identity are proposed. Neither modeled identities nor caller-supplied actor or owner claims grant platform authority.
 
 | Operation | Active owner | Archived owner | Authenticated non-owner | Unauthenticated | Trusted internal execution |
 | --- | --- | --- | --- | --- | --- |

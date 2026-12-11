@@ -1,6 +1,6 @@
 # Detection run architecture
 
-**Status:** Project and configuration routes and the Phase 10.5.2 submission route exist. Run reads, lifecycle transitions, claims and workers are proposals.
+**Status:** Project and configuration routes, managed run submission and managed metadata reads exist. Lifecycle transitions, claims and workers are proposals.
 
 ## Existing storage and implementation
 
@@ -24,6 +24,8 @@ The local schema and EF mapping agree on kinds `managed`, `historical`, `analysi
 A managed run is a platform-owned, server-identified instance referencing an immutable configuration. Imported historical runs record prior activity. Analysis runs record offline analysis. Executions, findings, resource observations and reports are independently scoped children. `EfPreparedReportPersistence.AppendAsync` constructs a new historical or analysis run and graph, under the active-owner project lock. Its receipt retry is scoped by project, ingestion key and digest. Passing an existing managed run's ID does not attach a report. That path and its historical receipts retain their current contract.
 
 `SubmitDetectionRun` validates trusted scope and allocates the UUID and UTC microsecond timestamp. `IDetectionRunSubmissionStore` provides the atomic submission boundary. `EfDetectionRunSubmissionStore` locks the owner-scoped project before querying the exact configuration's dependency keys, then commits only the new run row. Admission establishes association and leaves content preparation and execution eligibility to a later phase.
+
+`ReadDetectionRuns` uses `IDetectionRunReader` to return metadata identical in shape to the submission receipt. The EF reader filters by owner, project and managed kind, projects exact composite configuration dependencies, and applies filters and the binary UUID cursor in SQL. Both archive states are readable. These queries take no explicit transaction or write lock.
 
 ## Layer responsibilities
 

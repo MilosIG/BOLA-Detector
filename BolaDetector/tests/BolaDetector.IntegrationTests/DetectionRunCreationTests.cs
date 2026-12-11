@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using BolaDetector.Application;
@@ -21,7 +22,7 @@ public sealed class DetectionRunCreationTests
     private static readonly string Route = RunPath(Project);
 
     [Test]
-    public async Task SubmissionReturnsOnlyMetadataAndDoesNotDeduplicateOrExposeDetails()
+    public async Task SubmissionReturnsOnlyMetadataAndDoesNotDeduplicate()
     {
         var store = new Store();
         await using var app = Factory(store);
@@ -46,8 +47,10 @@ public sealed class DetectionRunCreationTests
             Assert.That(body.GetProperty("createdAt").GetDateTime().Kind, Is.EqualTo(DateTimeKind.Utc));
             Assert.That(body.GetProperty("startedAt").ValueKind, Is.EqualTo(JsonValueKind.Null));
             Assert.That(body.GetProperty("finishedAt").ValueKind, Is.EqualTo(JsonValueKind.Null));
-            using var reserved = await browser.GetAsync(created.Headers.Location);
-            Assert.That(reserved.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+            using var detail = await browser.GetAsync(created.Headers.Location);
+            Assert.That(detail.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            Assert.That(detail.Headers.CacheControl?.NoStore, Is.True);
+            Assert.That(await detail.Content.ReadAsStringAsync(), Is.EqualTo(await created.Content.ReadAsStringAsync()));
         }
         Assert.That(store.Runs.Select(run => run.RunId), Is.Unique);
         Assert.That(store.Runs, Has.Count.EqualTo(2));
@@ -152,6 +155,87 @@ public sealed class DetectionRunCreationTests
 
     private static string RunPath(Guid project) => $"/api/projects/{project:D}/detection-runs";
 
+    [Test]
+    public async Task ManagedReadsPageByTiedUuidAndPreserveExactMetadataOnArchivedProjects()
+    {
+        var store = new Store { Archived = true };
+        var first = new SubmittedDetectionRun(Project, Guid.Parse("a0000000-0000-0000-0000-000000000002"),
+            "managed", "completed", 2, 1, 4, DateTime.UnixEpoch, DateTime.UnixEpoch, DateTime.UnixEpoch.AddSeconds(1));
+        var second = first with { RunId = Guid.Parse("10000000-0000-0000-0000-000000000001") };
+        var history = first with { RunId = Guid.NewGuid(), Kind = "historical" };
+        var analysis = history with { RunId = Guid.NewGuid(), Kind = "analysis" };
+        store.Runs.AddRange([second, history, analysis, first]);
+        await using var app = Factory(store);
+        using var browser = Browser(app, Owner);
+        using var foreign = Browser(app, "another-owner");
+        using var anonymous = Browser(app);
+        using var response = await browser.GetAsync(Route + "?limit=1&status=completed&configurationVersion=2");
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(response.Headers.CacheControl?.NoStore, Is.True);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var row = json.RootElement.GetProperty("items")[0];
+        Assert.That(row.GetProperty("runId").GetGuid(), Is.EqualTo(first.RunId));
+        Assert.That(row.GetProperty("configurationVersion").GetUInt32(), Is.EqualTo(2));
+        Assert.That(row.GetProperty("authorizationModelVersion").GetUInt32(), Is.EqualTo(1));
+        Assert.That(row.GetProperty("openApiSpecificationVersion").GetUInt32(), Is.EqualTo(4));
+        Assert.That(row.GetProperty("finishedAt").GetDateTime().Kind, Is.EqualTo(DateTimeKind.Utc));
+        using var archivedDetail = await browser.GetAsync(Route + $"/{first.RunId}");
+        Assert.That(archivedDetail.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(archivedDetail.Headers.CacheControl?.NoStore, Is.True);
+        Assert.That(await archivedDetail.Content.ReadAsStringAsync(), Is.EqualTo(row.GetRawText()));
+        var cursor = json.RootElement.GetProperty("nextCursor").GetString();
+        using var next = await browser.GetFromJsonAsync<JsonDocument>(Route + $"?limit=2&status=completed&configurationVersion=2&cursor={cursor}");
+        Assert.That(next!.RootElement.GetProperty("items")[0].GetProperty("runId").GetGuid(), Is.EqualTo(second.RunId));
+        Assert.That(next.RootElement.GetProperty("nextCursor").ValueKind, Is.EqualTo(JsonValueKind.Null));
+        using var empty = await browser.GetFromJsonAsync<JsonDocument>(RunPath(Sibling));
+        Assert.That(empty!.RootElement.GetProperty("items").GetArrayLength(), Is.Zero);
+        foreach (var path in new[] { Route + $"/{history.RunId}", Route + $"/{analysis.RunId}", Route + "/bad",
+                     Route + $"/{Guid.NewGuid()}", RunPath(Sibling) + $"/{first.RunId}" })
+        {
+            using var rejected = await browser.GetAsync(path);
+            await ProjectReadTests.AssertProblemAsync(rejected, 404, "run_not_found");
+        }
+        foreach (var path in new[] { Route + $"?cursor={cursor}", RunPath(Sibling) + $"?status=completed&configurationVersion=2&cursor={cursor}" })
+        {
+            using var rejected = await browser.GetAsync(path);
+            await ProjectReadTests.AssertProblemAsync(rejected, 400, "invalid_request");
+        }
+        using var inaccessible = await foreign.GetAsync(Route + $"/{first.RunId}");
+        await ProjectReadTests.AssertProblemAsync(inaccessible, 404, "project_not_found");
+        using var missing = await browser.GetAsync(RunPath(Guid.NewGuid()));
+        await ProjectReadTests.AssertProblemAsync(missing, 404, "project_not_found");
+        using var unauthenticated = await anonymous.GetAsync(Route);
+        await ProjectReadTests.AssertProblemAsync(unauthenticated, 401, "authentication_required");
+        using var insecure = await browser.GetAsync("http://localhost" + Route);
+        Assert.That(insecure.IsSuccessStatusCode, Is.False);
+    }
+
+    [TestCase("?limit=0")]
+    [TestCase("?limit=101")]
+    [TestCase("?limit=1&LIMIT=2")]
+    [TestCase("?status=unknown")]
+    [TestCase("?status=Running")]
+    [TestCase("?configurationVersion=4294967296")]
+    [TestCase("?cursor=invalid")]
+    [TestCase("?sort=createdAt")]
+    public async Task RunListingRejectsInvalidParameters(string query)
+    {
+        await using var app = Factory(new());
+        using var browser = Browser(app, Owner);
+        using var rejected = await browser.GetAsync(Route + query);
+        await ProjectReadTests.AssertProblemAsync(rejected, 400, "invalid_request");
+    }
+
+    [Test]
+    public async Task RunListingSanitizesProviderFailures()
+    {
+        await using var app = Factory(new() { FailReads = true });
+        using var browser = Browser(app, Owner);
+        using var failed = await browser.GetAsync(Route);
+        await ProjectReadTests.AssertProblemAsync(failed, 503, "platform_unavailable");
+        Assert.That(await failed.Content.ReadAsStringAsync(), Does.Not.Contain("fixture provider detail"));
+    }
+
     private static async Task<HttpResponseMessage> SendAsync(HttpClient browser, string path, string json, string type = "application/json")
     {
         using var content = new StringContent(json, Encoding.UTF8, type);
@@ -164,8 +248,12 @@ public sealed class DetectionRunCreationTests
             {
                 services.Configure<IdentityOptions>(options => options.ClaimsIdentity.UserIdClaimType = CurrentUserTests.IdClaim);
                 services.RemoveAll<IManagedProjectReader>();
+                services.RemoveAll<IProjectAccessReader>();
+                services.RemoveAll<IDetectionRunReader>();
                 services.RemoveAll<IDetectionRunSubmissionStore>();
                 services.AddSingleton<IManagedProjectReader>(store);
+                services.AddSingleton<IProjectAccessReader>(store);
+                services.AddSingleton<IDetectionRunReader>(store);
                 services.AddSingleton<IDetectionRunSubmissionStore>(store);
                 services.AddTransient<IDetectionEngine>(_ => throw new InvalidOperationException("Submission must not resolve an engine."));
             });
@@ -192,10 +280,11 @@ public sealed class DetectionRunCreationTests
         }
     }
 
-    private sealed class Store : IManagedProjectReader, IDetectionRunSubmissionStore
+    private sealed class Store : IManagedProjectReader, IProjectAccessReader, IDetectionRunSubmissionStore, IDetectionRunReader
     {
         internal bool Archived { get; set; }
         internal bool Fail { get; init; }
+        internal bool FailReads { get; init; }
         internal int Calls { get; private set; }
         internal List<SubmittedDetectionRun> Runs { get; } = [];
 
@@ -205,6 +294,28 @@ public sealed class DetectionRunCreationTests
 
         public Task<IReadOnlyList<ProjectDetails>> ReadPageAsync(string owner, ProjectPageQuery query, CancellationToken token) =>
             throw new NotSupportedException();
+
+        public async Task<ProjectAccessMetadata?> FindOwnedAsync(string owner, Guid project, CancellationToken token) =>
+            await FindDetailsAsync(owner, project, token) is { } details ? new(project, details.ArchivedAt is not null) : null;
+
+        public Task<IReadOnlyList<SubmittedDetectionRun>> ListAsync(string owner, Guid project, DetectionRunQuery query, CancellationToken token)
+        {
+            if (FailReads)
+                throw new DbUpdateException("fixture provider detail");
+            var rows = Visible(owner, project)
+                .Where(row => (query.Status is null || row.Status == query.Status) &&
+                    (query.ConfigurationVersion is null || row.ConfigurationVersion == query.ConfigurationVersion))
+                .Where(row => query.After is not { } after || row.CreatedAt < after.CreatedAt ||
+                    (row.CreatedAt == after.CreatedAt && row.RunId.CompareTo(after.RunId) < 0))
+                .OrderByDescending(row => row.CreatedAt).ThenByDescending(row => row.RunId).Take(query.Limit + 1).ToArray();
+            return Task.FromResult<IReadOnlyList<SubmittedDetectionRun>>(rows);
+        }
+
+        public Task<SubmittedDetectionRun?> FindAsync(string owner, Guid project, Guid run, CancellationToken token) =>
+            Task.FromResult(Visible(owner, project).SingleOrDefault(row => row.RunId == run));
+
+        private IEnumerable<SubmittedDetectionRun> Visible(string owner, Guid project) => Runs.Where(row =>
+            owner == Owner && row.ProjectId == project && row.Kind == "managed");
 
         public Task<DetectionRunSubmissionResult> SubmitAsync(string owner, Guid project, uint version, Guid id, DateTime created,
             CancellationToken token)
