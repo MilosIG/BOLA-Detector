@@ -1,6 +1,6 @@
 # Detection run architecture
 
-**Status:** Project and configuration routes, managed run submission and managed metadata reads exist. Lifecycle transitions, claims and workers are proposals.
+**Status:** Project and configuration routes, managed run submission, metadata reads and internal lifecycle transitions exist. Engine integration, workers, public cancellation and completion orchestration are deferred.
 
 ## Existing storage and implementation
 
@@ -53,7 +53,9 @@ On claim, reload the exact project/configuration key and its exact immutable dep
 
 Recommend one designated ASP.NET Core background host for execution, with bounded concurrency, periodic discovery of durable submitted rows, and an optional bounded in-memory wake-up hint. Empty, full or lost hints may affect latency only. Use a short fresh scope and context for discovery/claim, a separate execution scope without an open DB transaction, and another fresh context for terminalization. Poll a bounded candidate batch without taking cross-project locks and claim within one project at a time. Existing indexes favor project-scoped queries. Measure submitted discovery at realistic scale before considering a new index.
 
-Take locks in the order **project then run** using the existing Read Committed owner-scoped `ProjectRowLock` and a guarded update on the exact project/run/kind/expected state. Writers preserve the same order. Submission rechecks active project and configuration keys; claims also recheck active state; internal terminalization rechecks the existing managed run and expected status even in an archived project. Peer claims cannot both commit `submitted → running` for the same row. This does not make execution exactly once.
+The lifecycle store takes locks in the order **project then run** in a short Read Committed transaction. It uses the shared `ProjectRowLock` with a project-key query reserved for trusted internal use. Public project writers keep the owner-scoped variant. The store then locks the exact managed run and guards the update by project, run, kind, configuration version and expected status. Claims require an active project. Internal cancellation and terminal decisions may write in either archive state. Competing claims cannot both commit `submitted → running` for the same row.
+
+`ManagedRunLifecycle` owns transition and time rules in Domain. The Application service exposes typed claim, queued cancellation, acknowledged cancellation and terminal decisions. The Infrastructure store commits only status and the appropriate timestamp. It supplies the clock and cannot attest a durable outcome, so it never writes a new completed state.
 
 The schema has no claim owner, lease, heartbeat, durable cancellation intent, attempt identity or outcome staging column. The proposed single-host operational boundary requires an externally enforced handoff before recovery, with no overlapping old executor. Multiple API instances are possible around one designated executor. Multiple independent executors with automated stale recovery and durable cross-process cancellation require a separately approved coordination design and possibly a Database First schema revision. If the exclusive handoff cannot be established, leave ambiguous rows for operator reconciliation. A side-effecting attempt is never automatically replayed after uncertain execution or commit.
 

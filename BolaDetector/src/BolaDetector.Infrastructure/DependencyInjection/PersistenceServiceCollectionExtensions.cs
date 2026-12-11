@@ -29,6 +29,8 @@ public static class PersistenceServiceCollectionExtensions
         services.AddScoped<IDetectionConfigurationStore, EfDetectionConfigurationStore>();
         services.AddScoped<IDetectionRunSubmissionStore, EfDetectionRunSubmissionStore>();
         services.AddScoped<IDetectionRunReader, EfDetectionRunReader>();
+        services.AddScoped<IDetectionRunLifecycleStore, EfDetectionRunLifecycleStore>();
+        services.AddScoped<ManageDetectionRunLifecycle>();
         services.AddScoped<IPreparedReportPersistence, EfPreparedReportPersistence>();
         services.TryAddSingleton<ValidateRecordedEvidenceArtifact>();
         return services;

@@ -487,6 +487,8 @@ Vlasnik aktivnog projekta može prijaviti pokretanje detekcije s tačno odabrano
 
 Vlasnik aktivnog ili arhiviranog projekta može čitati stranicu pokretanja i pojedinačne metapodatke putem URI-ja iz `Location` zaglavlja. [Ugovor i provjera čitanja pokretanja](docs/implementation-v10-5-3-detection-run-listing-and-details.md)
 
+Interni servis primjenjuje pravila životnog ciklusa uz transakcijsko zaključavanje projekta i runa. Pokretanje detekcije i javno otkazivanje ostaju za kasnije faze. [Pravila i provjera životnog ciklusa](docs/implementation-v10-5-4-detection-run-lifecycle-management.md)
+
 Git pravila isključuju lokalni direktorij baze i uobičajene formate skripti, dumpova i datoteka baze. Provjeri sadržaj pripremljen za commit jer pravila ignorišu nove datoteke prema putanji i nazivu, a Git i dalje pamti ranije praćene datoteke.
 
 Compose definiše bazu, glavni API i testni API. EF Core mapiranja aplikacionih tabela nalaze se u Infrastructure sloju. [Postupak za Database First reverse engineering](docs/implementation-v10-2-8-ef-core-reverse-engineering.md) opisuje kako ponoviti generisanje u izolovanom direktoriju. Za pokretanje React šablona koristi `cd src/BolaDetector.Web`, `npm install` i `npm run dev`.
