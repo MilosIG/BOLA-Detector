@@ -6,17 +6,32 @@ using static BolaDetector.Infrastructure.Persistence.PreparedPersistenceInput;
 namespace BolaDetector.Infrastructure.Persistence;
 
 internal sealed class EfDetectionRunLifecycleStore(IDbContextFactory<BolaDbContext> contexts, TimeProvider clock)
-    : IDetectionRunLifecycleStore
+    : IDetectionRunLifecycleStore, IOwnedRunCancellationStore, IInterruptedRunStore
 {
-    public async Task<RunLifecycleResult> ApplyAsync(Guid project, Guid run, ManagedRunDecision decision, CancellationToken token)
+    public Task<RunLifecycleResult> ApplyAsync(Guid project, Guid run, ManagedRunDecision decision, CancellationToken token) =>
+        ApplyLockedAsync(project, run, decision, null, null, token);
+
+    public Task<RunLifecycleResult> CancelAsync(string owner, Guid project, Guid run, CancellationToken token)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(owner);
+        return ApplyLockedAsync(project, run, ManagedRunDecision.CancelSubmitted, owner, null, token);
+    }
+
+    public Task<RunLifecycleResult> MarkIncompleteAsync(Guid project, Guid run, DateTime expectedStartUtc, CancellationToken token) =>
+        ApplyLockedAsync(project, run, ManagedRunDecision.Incomplete, null, expectedStartUtc, token);
+
+    private async Task<RunLifecycleResult> ApplyLockedAsync(Guid project, Guid run, ManagedRunDecision decision,
+        string? owner, DateTime? expectedStart, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var projectKey = Key(project);
         var runKey = Key(run);
         await using var context = await contexts.CreateDbContextAsync(token);
         await using var transaction = await ProjectRowLock.BeginAsync(context, token);
-        var lockedProject = await ProjectRowLock.FindForLifecycleAsync(context, projectKey, token);
-        if (lockedProject is null)
+        var lockedProject = owner is null
+            ? await ProjectRowLock.FindForLifecycleAsync(context, projectKey, token)
+            : await ProjectRowLock.FindOwnedAsync(context, projectKey, owner, token);
+        if (lockedProject is null || (owner is not null && lockedProject.OwnerUserId != owner))
             return new(RunLifecycleOutcome.Missing);
 
         var runs = context.Set<DetectionRunEntity>();
@@ -33,7 +48,9 @@ internal sealed class EfDetectionRunLifecycleStore(IDbContextFactory<BolaDbConte
         var current = new ManagedRunState(row.RunKind, row.Status, AsUtc(row.CreatedAt),
             row.StartedAt is { } started ? AsUtc(started) : null, row.FinishedAt is { } finished ? AsUtc(finished) : null);
         // This store has no durable outcome to attest. A new completed state requires a future result writer.
-        var transition = ManagedRunLifecycle.Decide(current, decision, lockedProject.ArchivedAt is not null, clock.GetUtcNow());
+        var transition = expectedStart is { } start
+            ? ManagedRunLifecycle.ReconcileInterrupted(current, start, clock.GetUtcNow())
+            : ManagedRunLifecycle.Decide(current, decision, lockedProject.ArchivedAt is not null, clock.GetUtcNow());
         if (transition.Outcome != RunLifecycleOutcome.Transitioned)
             return new(transition.Outcome, current, version);
 

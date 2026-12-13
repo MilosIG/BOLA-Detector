@@ -301,7 +301,90 @@ public sealed class DetectionConfigurationApiTests
             await ProcessAsync();
         Assert.That(runs.Claims, Is.EqualTo(claims));
         Assert.That(dispatcher.Count, Is.EqualTo(dispatches));
-        Assert.That(runs.State.Status, Is.EqualTo(dispatches == 1 ? "running" : "submitted"));
+        Assert.That(runs.State.Status, Is.EqualTo(dispatches == 1 ? "incomplete" : "submitted"));
+    }
+
+    [TestCase("shutdown", ExecutionCause.HostShutdown, TerminalRecording.Recorded, "incomplete")]
+    [TestCase("cancel", ExecutionCause.UserCancellationConfirmed, TerminalRecording.Recorded, "cancelled")]
+    [TestCase("interrupt", ExecutionCause.Interrupted, TerminalRecording.Recorded, "incomplete")]
+    [TestCase("exception", ExecutionCause.Failed, TerminalRecording.Recorded, "failed")]
+    [TestCase("missing", ExecutionCause.OutcomeMissing, TerminalRecording.Recorded, "incomplete")]
+    [TestCase("write", ExecutionCause.Failed, TerminalRecording.PersistenceUncertain, "running")]
+    [TestCase("deadline", ExecutionCause.Failed, TerminalRecording.PersistenceUncertain, "running")]
+    [TestCase("conflict", ExecutionCause.Failed, TerminalRecording.Conflict, "running")]
+    [TestCase("claim", ExecutionCause.ClaimUncertain, TerminalRecording.NotAttempted, "submitted")]
+    [TestCase("invalid", ExecutionCause.PreparationRejected, TerminalRecording.NotAttempted, "submitted")]
+    public async Task ManagedProcessingRecordsOnlyConfirmedOutcomes(string mode, ExecutionCause cause,
+        TerminalRecording recording, string expected)
+    {
+        var store = new Store();
+        store.Rows.Add(new(new(Project, 1, 1, 1, null, Timestamp, "fixture"), mode == "invalid" ? "{}" : Json));
+        using var shutdown = new CancellationTokenSource();
+        var clock = new CleanupClock();
+        var runs = new Runs(1, null) { Mode = mode, Clock = clock };
+        var dispatcher = new OutcomeDispatcher(mode, shutdown);
+        await using var app = Factory(store).WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        {
+            services.AddSingleton<IDetectionRunReader>(runs);
+            services.AddSingleton<IDetectionRunLifecycleStore>(runs);
+        }));
+        await using var scope = app.Services.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var coordinator = new CoordinateManagedRun(services.GetRequiredService<PrepareManagedDetectionRun>(), dispatcher, clock);
+        var result = await coordinator.ProcessWithOutcomeAsync(new(Owner, Project, runs.Id), shutdown.Token);
+        Assert.That(result, Is.EqualTo(new ManagedProcessingResult(cause, recording)));
+        Assert.That(result.ToString(), Does.Not.Contain("sensitive"));
+        Assert.That(runs.State.Status, Is.EqualTo(expected));
+        Assert.That(runs.State.StartedAt, Is.EqualTo(runs.OriginalStart));
+        var claimed = recording != TerminalRecording.NotAttempted;
+        Assert.That(dispatcher.Calls, Is.EqualTo(claimed ? 1 : 0));
+        Assert.That(runs.TerminalAttempts, Is.EqualTo(claimed ? 1 : 0));
+        if (claimed)
+        {
+            Assert.That(dispatcher.Token, Is.EqualTo(shutdown.Token));
+            Assert.That(clock.Delay, Is.EqualTo(TimeSpan.FromSeconds(5)));
+            Assert.That(runs.CleanupToken, Is.Not.EqualTo(shutdown.Token));
+            Assert.That(runs.CleanupToken.CanBeCanceled, Is.True);
+            Assert.That(runs.CleanupToken.IsCancellationRequested, Is.EqualTo(mode == "deadline"));
+        }
+    }
+
+    private sealed class CleanupClock : TimeProvider
+    {
+        internal TimeSpan Delay;
+        internal Action Expire = null!;
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Delay = dueTime;
+            Expire = () => callback(state);
+            return new Timer(callback, state, Timeout.Infinite, Timeout.Infinite);
+        }
+    }
+
+    private sealed class OutcomeDispatcher(string mode, CancellationTokenSource shutdown) : IManagedRunDispatcher
+    {
+        internal int Calls;
+        internal CancellationToken Token;
+        public bool IsReady => true;
+        public Task DispatchAsync(SubmittedRunCandidate candidate, OfflineRunPlan plan, CancellationToken token) =>
+            throw new NotSupportedException();
+
+        public Task<DispatchOutcome> DispatchWithOutcomeAsync(SubmittedRunCandidate candidate, OfflineRunPlan plan, CancellationToken token)
+        {
+            Calls++;
+            Token = token;
+            if (mode == "shutdown")
+                shutdown.Cancel();
+            token.ThrowIfCancellationRequested();
+            return Task.FromResult(mode switch
+            {
+                "cancel" => DispatchOutcome.UserCancellationConfirmed,
+                "interrupt" => throw new OperationCanceledException("sensitive"),
+                "exception" => throw new InvalidOperationException("sensitive"),
+                "missing" => DispatchOutcome.OutcomeMissing,
+                _ => DispatchOutcome.Failed
+            });
+        }
     }
 
     private sealed class Dispatcher(string mode) : IManagedRunDispatcher
@@ -323,6 +406,11 @@ public sealed class DetectionConfigurationApiTests
         private readonly TaskCompletionSource bothReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int waiting;
         internal bool SynchronizeClaims { get; init; }
+        internal string? Mode { get; init; }
+        internal CleanupClock? Clock { get; init; }
+        internal CancellationToken CleanupToken;
+        internal int TerminalAttempts;
+        internal DateTime? OriginalStart;
         internal Guid Id { get; } = Guid.NewGuid();
         internal bool Archived { get; set; }
         internal int Claims { get; private set; }
@@ -338,7 +426,7 @@ public sealed class DetectionConfigurationApiTests
 
         public async Task<RunLifecycleResult> ApplyAsync(Guid project, Guid run, ManagedRunDecision decision, CancellationToken token)
         {
-            if (SynchronizeClaims)
+            if (SynchronizeClaims && decision == ManagedRunDecision.Claim)
             {
                 if (Interlocked.Increment(ref waiting) == 2)
                     bothReady.TrySetResult();
@@ -346,9 +434,28 @@ public sealed class DetectionConfigurationApiTests
             }
             lock (bothReady)
             {
-                Claims++;
+                if (decision == ManagedRunDecision.Claim)
+                {
+                    Claims++;
+                    if (Mode == "claim")
+                        throw new DbUpdateException("sensitive");
+                }
+                else
+                {
+                    TerminalAttempts++;
+                    CleanupToken = token;
+                    if (Mode == "deadline")
+                        Clock!.Expire();
+                    token.ThrowIfCancellationRequested();
+                    if (Mode == "write")
+                        throw new DbUpdateException("sensitive");
+                    if (Mode == "conflict")
+                        return new(RunLifecycleOutcome.StateConflict);
+                }
                 var transition = ManagedRunLifecycle.Decide(State, decision, Archived, DateTimeOffset.UtcNow);
                 State = transition.State;
+                if (decision == ManagedRunDecision.Claim && transition.Outcome == RunLifecycleOutcome.Transitioned)
+                    OriginalStart = State.StartedAt;
                 return new(transition.Outcome, State, 1);
             }
         }

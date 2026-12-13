@@ -28,11 +28,13 @@ public sealed class SubmittedRunDiscoveryTests
             ValidateScopes = true,
             ValidateOnBuild = true
         });
-        Assert.That(provider.GetRequiredService<IHostedService>(), Is.TypeOf<SubmittedRunWorker>());
+        Assert.That(provider.GetServices<IHostedService>().Select(service => service.GetType()),
+            Is.EqualTo(new[] { typeof(SubmittedRunWorker) }));
         Assert.That(provider.GetRequiredService<WorkerSettings>().BatchSize, Is.EqualTo(7));
         await using var scope = provider.CreateAsyncScope();
         var scoped = scope.ServiceProvider;
         Assert.That(scoped.GetService<IManagedRunDispatcher>(), Is.Null);
+        Assert.That(scoped.GetRequiredService<ReconcileInterruptedRun>(), Is.Not.Null);
         await scoped.GetRequiredService<IManagedRunCoordinator>().ProcessAsync(new("owner", Guid.NewGuid(), Guid.NewGuid()), default);
         var source = scoped.GetRequiredService<ISubmittedRunDiscovery>();
         Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => source.DiscoverAsync(0, default));

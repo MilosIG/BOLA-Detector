@@ -1,6 +1,6 @@
 # Detection run architecture
 
-**Status:** Project and configuration routes, managed run submission, metadata reads and internal lifecycle transitions exist. Engine integration, workers, public cancellation and completion orchestration are deferred.
+**Phase 10.5.7** adds owner-scoped submitted cancellation, guarded failure handling and [explicit reconciliation](../implementation-v10-5-7-cancellation-and-failure-handling.md). The dedicated worker discovers candidates. Automatic dispatch and durable completion remain disabled.
 
 ## Existing storage and implementation
 
@@ -19,7 +19,7 @@ The Database First sources are the local schema, the EF configurations and the d
 
 `DetectionRunEntity` and `DetectionRunConfiguration` map required binary(16) project and run UUIDs in repository byte order, required ASCII binary-collated varchar(24) kind and status, required UTC `created_at` and nullable `started_at` and `finished_at` as datetime(6). The nullable unsigned configuration number is bound by `fk_runs_configuration` to the same project's configuration. `fk_runs_project` and the configuration FK are restrictive. Indexes are `ix_runs_project_configuration` on project/configuration and `ix_runs_project_created` on project/creation/run UUID.
 
-The local schema and EF mapping agree on kinds `managed`, `historical`, `analysis` and statuses `submitted`, `running`, `completed`, `incomplete`, `failed`, `cancelled`, `unknown`. Checks enforce kind, status, exclusion of managed `unknown` and timestamp chronology when timestamps are present. The database design requires a configuration for managed runs, but neither the local DDL nor EF mapping enforces that condition. The future creation use case must enforce it. Transition rules and state-specific timestamp presence also belong to application policy.
+The local schema and EF mapping agree on kinds `managed`, `historical`, `analysis` and statuses `submitted`, `running`, `completed`, `incomplete`, `failed`, `cancelled`, `unknown`. Checks enforce kind, status, exclusion of managed `unknown` and timestamp chronology when timestamps are present. The database design requires a configuration for managed runs, but neither the local DDL nor EF mapping enforces that condition. The creation use case enforces it. Transition rules and state-specific timestamp presence also belong to application policy.
 
 A managed run is a platform-owned, server-identified instance referencing an immutable configuration. Imported historical runs record prior activity. Analysis runs record offline analysis. Executions, findings, resource observations and reports are independently scoped children. `EfPreparedReportPersistence.AppendAsync` constructs a new historical or analysis run and graph, under the active-owner project lock. Its receipt retry is scoped by project, ingestion key and digest. Passing an existing managed run's ID does not attach a report. That path and its historical receipts retain their current contract.
 

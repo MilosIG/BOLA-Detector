@@ -1,15 +1,15 @@
 # Detection run HTTP contract
 
-**Submission, listing and details implemented through Phase 10.5.3.** All paths are relative to `/api/projects/{projectId}/detection-runs`. Public history is managed-only. Historical and analysis rows retain their existing storage and receipt contracts.
+**Submission, listing, details and cancellation implemented through Phase 10.5.7.** All paths are relative to `/api/projects/{projectId}/detection-runs`. Public history is managed-only. Historical and analysis rows retain their existing storage and receipt contracts.
 
 | Method and path | Contract |
 | --- | --- |
 | `POST /` (collection) | Accepts UTF-8 `application/json` up to 4 KiB including streamed input. Body is `{"configurationVersion":3}` with exactly one positive unsigned 32-bit integer. Returns `201 Created`, the persisted submitted summary and `Location` at the run item. |
 | `GET /` (collection) | Returns `200` with `items` and nullable `nextCursor`. |
 | `GET /{runId}` | Returns `200` with the same safe projection, independent of related reports or findings. |
-| `POST /{runId}/cancel` (proposed) | Empty body. Returns `200` with a newly or previously cancelled row, or `202` with the current running summary and item `Location` after a live cancellation signal is accepted. The item remains authoritative. Running cancellation becomes available with the designated executor. |
+| `POST /{runId}/cancel` | Empty body and antiforgery header. Returns `200` with newly or previously cancelled metadata in either archive state. Running returns `409 cancellation_unavailable`. Other terminal states return `409 run_state_conflict`. No cross-process signal is sent. |
 
-Submission durably records intent to use the selected configuration. The service checks association and defers configuration content, compatibility and execution eligibility to future preparation. POST is non-idempotent and each accepted submission creates a server-generated UUID. The `Location` URI resolves to the item endpoint. If the response is lost, the insert may already have committed. Consult the scoped list before considering a new submission.
+Submission durably records intent to use the selected configuration. The service checks association and defers configuration content, compatibility and execution eligibility to future preparation. Submission is non-idempotent and each accepted submission creates a server-generated UUID. The `Location` URI resolves to the item endpoint. If the response is lost, the insert may already have committed. Consult the scoped list before considering a new submission.
 
 The exact immutable configuration is looked up by project and version; the latest is never selected implicitly. Missing keys in this project and keys existing only elsewhere have the same response. Reject duplicate or unknown properties, incorrectly typed keys and any attempt to assign owner, status, UUID, timestamps, profile, credentials or verdict. The response includes metadata only. Dependency version numbers come from the referenced configuration.
 

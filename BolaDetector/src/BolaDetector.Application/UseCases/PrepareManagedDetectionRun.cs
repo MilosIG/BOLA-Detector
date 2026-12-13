@@ -12,6 +12,8 @@ public sealed record ManagedPreparation(PreparationStatus Status, OfflineRunPlan
 public sealed class PrepareManagedDetectionRun(ReadDetectionRuns runs, IDetectionConfigurationStore configurations,
     ManageDetectionConfigurations validation, IScenarioGenerator generator, ManageDetectionRunLifecycle lifecycle)
 {
+    internal ManageDetectionRunLifecycle Lifecycle { get; } = lifecycle;
+
     public async Task<ManagedPreparation> PlanAsync(string owner, Guid project, Guid run, CancellationToken token)
     {
         ProjectScope.Validate(owner, project, token);
@@ -89,7 +91,7 @@ public sealed class PrepareManagedDetectionRun(ReadDetectionRuns runs, IDetectio
 
         try
         {
-            var claim = await lifecycle.ClaimAsync(project, run, token);
+            var claim = await Lifecycle.ClaimAsync(project, run, token);
             var execution = claim.Outcome != RunLifecycleOutcome.Transitioned
                 ? ManagedExecutionStatus.ClaimRejected
                 : claim.State is { Kind: "managed", Status: "running" } &&

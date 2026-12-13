@@ -45,6 +45,7 @@ internal static class Program
         services.AddManagedRunPersistence(connection);
         services.AddManagedRunPlanning();
         services.AddScoped<IManagedRunCoordinator, CoordinateManagedRun>();
+        services.AddScoped<ReconcileInterruptedRun>();
         // No durable managed outcome adapter exists. Leave IManagedRunDispatcher unregistered.
         services.AddHostedService<SubmittedRunWorker>();
     }

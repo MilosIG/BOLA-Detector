@@ -59,10 +59,14 @@ internal sealed class SubmittedRunWorker(IServiceScopeFactory scopes, WorkerSett
                 var coordinator = scope.ServiceProvider.GetRequiredService<IManagedRunCoordinator>();
                 await coordinator.ProcessAsync(candidate, itemToken);
             }
+            catch (OperationCanceledException) when (itemToken.IsCancellationRequested)
+            {
+                throw;
+            }
             catch (Exception)
             {
-                itemToken.ThrowIfCancellationRequested();
                 logger.LogWarning("Managed run processing failed.");
+                itemToken.ThrowIfCancellationRequested();
             }
         });
     }

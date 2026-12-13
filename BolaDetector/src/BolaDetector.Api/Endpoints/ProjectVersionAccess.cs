@@ -12,7 +12,8 @@ namespace BolaDetector.Api.Endpoints;
 internal static class ProjectVersionAccess
 {
     internal static async Task<(Guid Id, string? Owner, IResult? Error)> ResolveAsync(string projectId, HttpContext context,
-        CurrentPlatformUser currentUser, IAuthorizationService authorization, IAntiforgery? antiforgery, CancellationToken token, IResult? archivedError = null)
+        CurrentPlatformUser currentUser, IAuthorizationService authorization, IAntiforgery? antiforgery, CancellationToken token,
+        IResult? archivedError = null, bool allowArchived = false)
     {
         context.Response.Headers.CacheControl = "no-store";
         if (!context.Request.IsHttps)
@@ -44,7 +45,7 @@ internal static class ProjectVersionAccess
             return (default, null, ProjectEndpoints.NotFound());
         }
 
-        return resource is ProjectDetailsAccess { Details.ArchivedAt: not null }
+        return !allowArchived && resource is ProjectDetailsAccess { Details.ArchivedAt: not null }
             ? (default, null, archivedError ?? Problem(409, "project_archived", "This project is archived."))
             : (id, owner, null);
     }

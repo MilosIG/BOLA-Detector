@@ -14,7 +14,7 @@ using NUnit.Framework;
 namespace BolaDetector.IntegrationTests;
 
 [TestFixture]
-public sealed class DetectionRunCreationTests
+public sealed partial class DetectionRunCreationTests
 {
     private const string Owner = "run-fixture-owner";
     private const string Payload = """{"configurationVersion":2}""";
@@ -293,6 +293,7 @@ public sealed class DetectionRunCreationTests
                 services.AddSingleton<IProjectAccessReader>(store);
                 services.AddSingleton<IDetectionRunReader>(store);
                 services.AddSingleton<IDetectionRunSubmissionStore>(store);
+                services.AddSingleton<IOwnedRunCancellationStore>(store);
                 services.AddTransient<IDetectionEngine>(_ => throw new InvalidOperationException("Submission must not resolve an engine."));
             });
 
@@ -318,7 +319,7 @@ public sealed class DetectionRunCreationTests
         }
     }
 
-    private sealed class Store : IManagedProjectReader, IProjectAccessReader, IDetectionRunSubmissionStore, IDetectionRunReader
+    private sealed partial class Store : IManagedProjectReader, IProjectAccessReader, IDetectionRunSubmissionStore, IDetectionRunReader
     {
         internal bool Archived { get; set; }
         internal bool Fail { get; init; }

@@ -8,6 +8,17 @@ public sealed record ManagedRunTransition(RunLifecycleOutcome Outcome, ManagedRu
 
 public static class ManagedRunLifecycle
 {
+    public static ManagedRunTransition ReconcileInterrupted(ManagedRunState current, DateTime expectedStartUtc, DateTimeOffset now)
+    {
+        if (current.Kind != "managed")
+            return new(RunLifecycleOutcome.Missing, current);
+        if (expectedStartUtc.Kind != DateTimeKind.Utc || current.StartedAt != expectedStartUtc)
+            return new(RunLifecycleOutcome.StateConflict, current);
+
+        // An archived project permits termination of an already claimed run.
+        return Decide(current, ManagedRunDecision.Incomplete, archived: false, now);
+    }
+
     public static ManagedRunTransition Decide(ManagedRunState current, ManagedRunDecision decision, bool archived, DateTimeOffset now,
         bool durableOutcomeRecorded = false)
     {

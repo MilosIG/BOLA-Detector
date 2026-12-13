@@ -19,6 +19,7 @@ builder.Services.AddScoped<ReadManagedProjects>();
 builder.Services.AddScoped<ManageOpenApiSpecifications>();
 builder.Services.AddScoped<ManageAuthorizationModels>();
 builder.Services.AddScoped<SubmitDetectionRun>();
+builder.Services.AddScoped<CancelDetectionRun>();
 builder.Services.AddManagedRunPlanning();
 builder.Services.AddPlatformSessions();
 builder.Services.AddPlatformRegistration();

@@ -20,6 +20,7 @@ public sealed partial class MySqlPersistenceTests
     [TestCase("archive", "claim", "Updated", "ProjectArchived", "submitted")]
     [TestCase("claim", "archive", "Transitioned", "Updated", "running")]
     [TestCase("queued-cancel", "claim", "Transitioned", "InvalidTransition", "cancelled")]
+    [TestCase("queued-cancel", "queued-cancel", "Transitioned", "Repeated", "cancelled")]
     [TestCase("claim", "queued-cancel", "Transitioned", "StateConflict", "running")]
     [TestCase("fail", "incomplete", "Transitioned", "StateConflict", "failed")]
     [TestCase("claim", "interrupt", "Transitioned", "interrupted", "running")]
@@ -76,6 +77,9 @@ public sealed partial class MySqlPersistenceTests
             var clock = new CoordinationClock(at);
             var store = new EfDetectionRunLifecycleStore(factory, clock);
             var service = new ManageDetectionRunLifecycle(store);
+            Assert.That((await store.CancelAsync("other", project, run.RunId, token)).Outcome, Is.EqualTo(RunLifecycleOutcome.Missing));
+            Assert.That((await store.CancelAsync(owner, project, history.RunId, token)).Outcome, Is.EqualTo(RunLifecycleOutcome.Missing));
+            Assert.That((await store.CancelAsync(owner, project, analysis.RunId, token)).Outcome, Is.EqualTo(RunLifecycleOutcome.Missing));
 
             Assert.That((await service.ClaimAsync(project, history.RunId, token)).Outcome, Is.EqualTo(RunLifecycleOutcome.Missing));
             Assert.That((await service.ClaimAsync(project, analysis.RunId, token)).Outcome, Is.EqualTo(RunLifecycleOutcome.Missing));
@@ -159,8 +163,16 @@ public sealed partial class MySqlPersistenceTests
                 Assert.That((await store.ApplyAsync(project, run.RunId, ManagedRunDecision.Complete, token)).Outcome,
                     Is.EqualTo(RunLifecycleOutcome.CompletionDeferred));
                 Assert.That(await reader.FindAsync(owner, project, run.RunId, token), Is.EqualTo(saved));
-                var incomplete = await service.FinishAsync(project, run.RunId, RunTerminalDecision.Incomplete, token);
+                var reconcile = new ReconcileInterruptedRun(store);
+                var start = saved!.StartedAt!.Value;
+                var stale = await reconcile.ExecuteAsync(project, run.RunId, start.AddSeconds(-1),
+                    ExecutionHandoff.PreviousExecutionStopped, token);
+                Assert.That(stale.Outcome, Is.EqualTo(RunLifecycleOutcome.StateConflict));
+                var incomplete = await reconcile.ExecuteAsync(project, run.RunId, start, ExecutionHandoff.PreviousExecutionStopped, token);
                 Assert.That(incomplete.Outcome, Is.EqualTo(RunLifecycleOutcome.Transitioned));
+                Assert.That(incomplete.State!.StartedAt, Is.EqualTo(start));
+                var repeat = await reconcile.ExecuteAsync(project, run.RunId, start, ExecutionHandoff.PreviousExecutionStopped, token);
+                Assert.That(repeat.Outcome, Is.EqualTo(RunLifecycleOutcome.Repeated));
                 await VerifyRepeatAsync(ManagedRunDecision.Incomplete, incomplete.State!);
             }
             else
@@ -197,12 +209,13 @@ public sealed partial class MySqlPersistenceTests
                 {
                     var decision = operation switch
                     {
-                        "queued-cancel" => ManagedRunDecision.CancelSubmitted,
                         "fail" => ManagedRunDecision.Fail,
                         "incomplete" => ManagedRunDecision.Incomplete,
                         _ => ManagedRunDecision.Claim
                     };
                     var writer = new EfDetectionRunLifecycleStore(contexts, clock);
+                    if (operation == "queued-cancel")
+                        return (await writer.CancelAsync(owner, project, run.RunId, cancellation)).Outcome.ToString();
                     return (await writer.ApplyAsync(project, run.RunId, decision, cancellation)).Outcome.ToString();
                 }
                 catch (OperationCanceledException) when (operation == "interrupt" && cancellation.IsCancellationRequested)

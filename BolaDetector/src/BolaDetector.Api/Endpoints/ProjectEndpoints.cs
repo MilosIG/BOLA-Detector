@@ -24,6 +24,7 @@ public static class ProjectEndpoints
         projects.MapAuthorizationModels();
         projects.MapDetectionConfigurations();
         projects.MapPost("/{projectId}/detection-runs", DetectionRunCreationEndpoint.CreateAsync);
+        projects.MapPost("/{projectId}/detection-runs/{runId}/cancel", DetectionRunCancellationEndpoint.CancelAsync);
         projects.MapGet("/{projectId}/detection-runs", DetectionRunReadEndpoints.ListAsync);
         projects.MapGet("/{projectId}/detection-runs/{runId}", DetectionRunReadEndpoints.DetailsAsync)
             .WithName(DetectionRunReadEndpoints.DetailsRoute);

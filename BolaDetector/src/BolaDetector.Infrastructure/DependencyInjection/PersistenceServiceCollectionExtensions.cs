@@ -21,6 +21,7 @@ public static class PersistenceServiceCollectionExtensions
         services.AddScoped<IProjectPersistence, EfProjectPersistence>();
         services.AddScoped<IProjectLifecyclePersistence, EfProjectLifecyclePersistence>();
         services.AddScoped<IDetectionRunSubmissionStore, EfDetectionRunSubmissionStore>();
+        services.AddScoped<IOwnedRunCancellationStore, EfDetectionRunLifecycleStore>();
         services.AddScoped<IPreparedReportPersistence, EfPreparedReportPersistence>();
         services.TryAddSingleton<ValidateRecordedEvidenceArtifact>();
         return services;
@@ -38,6 +39,7 @@ public static class PersistenceServiceCollectionExtensions
         services.AddScoped<IDetectionConfigurationStore, EfDetectionConfigurationStore>();
         services.AddScoped<IDetectionRunReader, EfDetectionRunReader>();
         services.AddScoped<IDetectionRunLifecycleStore, EfDetectionRunLifecycleStore>();
+        services.AddScoped<IInterruptedRunStore, EfDetectionRunLifecycleStore>();
         services.AddScoped<ManageDetectionRunLifecycle>();
         services.AddScoped<ISubmittedRunDiscovery, EfSubmittedRunDiscovery>();
         return services;
