@@ -9,6 +9,7 @@
 | Engine | Application, Domain | Generisanje, orkestracija pojedinačnog scenarija i implementacija autorizacionog porta |
 | Infrastructure | Application, Domain, Engine | HTTP, JSON, fajlovi, OpenAPI, kredencijali, EF i registracija implementacija |
 | Api | Application, Engine, Infrastructure | ASP.NET Core granica, autentikacija i sastavljanje aplikacije |
+| Worker | Application, Infrastructure | Zaseban proces za periodično čitanje predatih poslova i ograničenu konkurentnost |
 | Demo | Application, Domain, Infrastructure | Konzolni ulaz, prikaz, izlazni kodovi i sastavljanje aplikacije |
 | Web | HTTP ugovor platforme | React i TypeScript prezentacija |
 | BolaTestApi | Nema | Sintetički identiteti, demonstracioni dokumenti i lokalni CRUD |

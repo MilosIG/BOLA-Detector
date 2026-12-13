@@ -6,6 +6,26 @@ namespace BolaDetector.Infrastructure;
 
 public static class DetectionServiceCollectionExtensions
 {
+    public static IServiceCollection AddManagedRunPlanning(this IServiceCollection services)
+    {
+        services.AddScoped<ManageDetectionConfigurations>();
+        services.AddScoped<ReadDetectionRuns>();
+        services.AddSingleton<IScenarioGenerator, BolaScenarioGenerator>();
+        services.AddScoped<PrepareManagedDetectionRun>();
+        services.AddSingleton<IManagedConfigurationParser, JsonManagedConfigurationParser>();
+        services.AddSingleton<DiscoverOpenApi>();
+        services.AddSingleton<MapOpenApiAuthorization>();
+        services.AddSingleton<AnalyzeOpenApiCoverage>();
+        services.AddSingleton<PlanOpenApiVerification>();
+        services.AddSingleton<ValidateOpenApiStageConsistency>();
+        services.AddSingleton<IAuthorizationModelParser, JsonAuthorizationModelParser>();
+        services.AddSingleton<IAuthorizationOracle, AuthorizationOracle>();
+        services.AddSingleton<OpenApiImporter>();
+        services.AddSingleton<IOpenApiImporter>(services => services.GetRequiredService<OpenApiImporter>());
+        services.AddSingleton<IOpenApiUploadInspector>(services => services.GetRequiredService<OpenApiImporter>());
+        return services;
+    }
+
     public static IServiceCollection AddRecordedEvidenceArtifactPersistence(this IServiceCollection services)
     {
         services.AddRecordedEvidenceArtifacts();

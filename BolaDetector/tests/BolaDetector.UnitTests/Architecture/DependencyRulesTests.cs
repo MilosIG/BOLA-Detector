@@ -73,6 +73,7 @@ public class DependencyRulesTests
             ["BolaDetector.Infrastructure"] = ["BolaDetector.Domain", "BolaDetector.Application", "BolaDetector.Engine"],
             ["BolaDetector.Api"] = ["BolaDetector.Application", "BolaDetector.Infrastructure", "BolaDetector.Engine"],
             ["BolaDetector.Demo"] = ["BolaDetector.Application", "BolaDetector.Domain", "BolaDetector.Infrastructure"],
+            ["BolaDetector.Worker"] = ["BolaDetector.Application", "BolaDetector.Infrastructure"],
             ["BolaTestApi"] = []
         };
         var root = directory!.FullName;

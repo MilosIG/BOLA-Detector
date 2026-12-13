@@ -77,10 +77,14 @@ public sealed class PrepareManagedDetectionRun(ReadDetectionRuns runs, IDetectio
     }
 
     // Trusted orchestration only. A plan is never a reusable claim ticket.
-    public async Task<ManagedPreparation> PrepareAndClaimAsync(string owner, Guid project, Guid run, CancellationToken token)
+    public Task<ManagedPreparation> PrepareAndClaimAsync(string owner, Guid project, Guid run, CancellationToken token) =>
+        PrepareAndClaimAsync(owner, project, run, static () => true, token);
+
+    internal async Task<ManagedPreparation> PrepareAndClaimAsync(string owner, Guid project, Guid run,
+        Func<bool> ready, CancellationToken token)
     {
         var prepared = await PlanAsync(owner, project, run, token);
-        if (prepared.Plan is null)
+        if (prepared.Plan is null || !ready())
             return prepared;
 
         try

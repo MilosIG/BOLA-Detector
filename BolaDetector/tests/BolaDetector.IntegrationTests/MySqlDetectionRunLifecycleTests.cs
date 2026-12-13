@@ -63,6 +63,15 @@ public sealed partial class MySqlPersistenceTests
             var submitted = await new SubmitDetectionRun(new EfDetectionRunSubmissionStore(factory), new CoordinationClock(Timestamp))
                 .ExecuteAsync(owner, project, 1, token);
             var run = submitted.Run!;
+            async Task AssertDiscoveryAsync(bool eligible)
+            {
+                await using var context = await factory.CreateDbContextAsync(token);
+                var scoped = context.Set<DetectionRunEntity>().AsNoTracking().Where(row => row.ProjectId == projectKey);
+                var candidates = await EfSubmittedRunDiscovery.Candidates(scoped, 2).ToListAsync(token);
+                Assert.That(candidates.Select(row => (row.Owner, new Guid(row.Project, true), new Guid(row.Run, true))),
+                    Is.EqualTo(eligible ? new[] { (owner, project, run.RunId) } : Array.Empty<(string, Guid, Guid)>()));
+            }
+            await AssertDiscoveryAsync(true);
             var at = Timestamp.AddSeconds(2);
             var clock = new CoordinationClock(at);
             var store = new EfDetectionRunLifecycleStore(factory, clock);
@@ -120,10 +129,12 @@ public sealed partial class MySqlPersistenceTests
                 FinishedAt = expectedStatus is "failed" or "cancelled" ? at : null
             }));
 
+            await AssertDiscoveryAsync(false);
             if (firstOperation == "archive")
             {
                 var lifecycle = new EfProjectLifecyclePersistence(factory, clock);
                 Assert.That((await lifecycle.RestoreAsync(owner, project, token)).Status, Is.EqualTo(ProjectChangeStatus.Updated));
+                await AssertDiscoveryAsync(true);
                 Assert.That((await service.ClaimAsync(project, run.RunId, token)).Outcome, Is.EqualTo(RunLifecycleOutcome.Transitioned));
             }
             else if (secondOperation == "archive")

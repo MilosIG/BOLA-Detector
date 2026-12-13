@@ -11,11 +11,7 @@ public static class PersistenceServiceCollectionExtensions
 {
     public static IServiceCollection AddBolaPersistence(this IServiceCollection services, string connectionString)
     {
-        services.AddDbContextFactory<BolaDbContext>(options =>
-        {
-            var settings = new MySqlConnectionStringBuilder(connectionString) { GuidFormat = MySqlGuidFormat.None };
-            options.UseMySql(settings.ConnectionString, new MySqlServerVersion(new Version(8, 4, 0)));
-        }, ServiceLifetime.Scoped);
+        services.AddManagedRunPersistence(connectionString);
         services.AddIdentityCore<IdentityUser>().AddSignInManager().AddEntityFrameworkStores<BolaDbContext>();
         services.AddScoped<IUserValidator<IdentityUser>, IdentityEmailCollisionValidator>();
         services.AddScoped<EfApiProjectReader>();
@@ -24,15 +20,26 @@ public static class PersistenceServiceCollectionExtensions
         services.AddScoped<IManagedProjectReader>(provider => provider.GetRequiredService<EfApiProjectReader>());
         services.AddScoped<IProjectPersistence, EfProjectPersistence>();
         services.AddScoped<IProjectLifecyclePersistence, EfProjectLifecyclePersistence>();
+        services.AddScoped<IDetectionRunSubmissionStore, EfDetectionRunSubmissionStore>();
+        services.AddScoped<IPreparedReportPersistence, EfPreparedReportPersistence>();
+        services.TryAddSingleton<ValidateRecordedEvidenceArtifact>();
+        return services;
+    }
+
+    public static IServiceCollection AddManagedRunPersistence(this IServiceCollection services, string connectionString)
+    {
+        services.AddDbContextFactory<BolaDbContext>(options =>
+        {
+            var settings = new MySqlConnectionStringBuilder(connectionString) { GuidFormat = MySqlGuidFormat.None };
+            options.UseMySql(settings.ConnectionString, new MySqlServerVersion(new Version(8, 4, 0)));
+        }, ServiceLifetime.Scoped);
         services.AddScoped<IOpenApiSpecificationStore, EfOpenApiSpecificationStore>();
         services.AddScoped<IAuthorizationModelStore, EfAuthorizationModelStore>();
         services.AddScoped<IDetectionConfigurationStore, EfDetectionConfigurationStore>();
-        services.AddScoped<IDetectionRunSubmissionStore, EfDetectionRunSubmissionStore>();
         services.AddScoped<IDetectionRunReader, EfDetectionRunReader>();
         services.AddScoped<IDetectionRunLifecycleStore, EfDetectionRunLifecycleStore>();
         services.AddScoped<ManageDetectionRunLifecycle>();
-        services.AddScoped<IPreparedReportPersistence, EfPreparedReportPersistence>();
-        services.TryAddSingleton<ValidateRecordedEvidenceArtifact>();
+        services.AddScoped<ISubmittedRunDiscovery, EfSubmittedRunDiscovery>();
         return services;
     }
 }

@@ -272,8 +272,57 @@ public sealed class DetectionConfigurationApiTests
         Assert.That(runs.Claims, Is.Zero);
     }
 
+    [TestCase("ready", 2, 1)]
+    [TestCase("lost", 0, 0)]
+    [TestCase("archived", 1, 0)]
+    public async Task DispatchRequiresReadinessAndOneFreshClaim(string mode, int claims, int dispatches)
+    {
+        var store = new Store();
+        store.Rows.Add(new(new(Project, 1, 1, 1, null, Timestamp, "fixture"), Json));
+        var runs = new Runs(1, null) { Archived = mode == "archived", SynchronizeClaims = mode == "ready" };
+        var dispatcher = new Dispatcher(mode);
+        await using var app = Factory(store).WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        {
+            services.AddSingleton<IDetectionRunReader>(runs);
+            services.AddSingleton<IDetectionRunLifecycleStore>(runs);
+            services.AddSingleton<IManagedRunDispatcher>(dispatcher);
+            services.AddScoped<IManagedRunCoordinator, CoordinateManagedRun>();
+        }));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var candidate = new SubmittedRunCandidate(Owner, Project, runs.Id);
+        async Task ProcessAsync()
+        {
+            await using var scope = app.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<IManagedRunCoordinator>().ProcessAsync(candidate, timeout.Token);
+        }
+        if (mode == "ready")
+            await Task.WhenAll(ProcessAsync(), ProcessAsync());
+        else
+            await ProcessAsync();
+        Assert.That(runs.Claims, Is.EqualTo(claims));
+        Assert.That(dispatcher.Count, Is.EqualTo(dispatches));
+        Assert.That(runs.State.Status, Is.EqualTo(dispatches == 1 ? "running" : "submitted"));
+    }
+
+    private sealed class Dispatcher(string mode) : IManagedRunDispatcher
+    {
+        private int checks;
+        internal int Count;
+        public bool IsReady => mode != "lost" || Interlocked.Increment(ref checks) == 1;
+
+        public Task DispatchAsync(SubmittedRunCandidate candidate, OfflineRunPlan plan, CancellationToken token)
+        {
+            Assert.That(plan, Is.EqualTo(new OfflineRunPlan(1, 1, null, 1)));
+            Interlocked.Increment(ref Count);
+            return Task.CompletedTask;
+        }
+    }
+
     private sealed class Runs(uint model, uint? spec) : IDetectionRunReader, IDetectionRunLifecycleStore
     {
+        private readonly TaskCompletionSource bothReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int waiting;
+        internal bool SynchronizeClaims { get; init; }
         internal Guid Id { get; } = Guid.NewGuid();
         internal bool Archived { get; set; }
         internal int Claims { get; private set; }
@@ -287,12 +336,21 @@ public sealed class DetectionConfigurationApiTests
         public Task<IReadOnlyList<SubmittedDetectionRun>> ListAsync(string owner, Guid project,
             DetectionRunQuery query, CancellationToken token) => throw new NotSupportedException();
 
-        public Task<RunLifecycleResult> ApplyAsync(Guid project, Guid run, ManagedRunDecision decision, CancellationToken token)
+        public async Task<RunLifecycleResult> ApplyAsync(Guid project, Guid run, ManagedRunDecision decision, CancellationToken token)
         {
-            Claims++;
-            var transition = ManagedRunLifecycle.Decide(State, decision, Archived, DateTimeOffset.UtcNow);
-            State = transition.State;
-            return Task.FromResult(new RunLifecycleResult(transition.Outcome, State, 1));
+            if (SynchronizeClaims)
+            {
+                if (Interlocked.Increment(ref waiting) == 2)
+                    bothReady.TrySetResult();
+                await bothReady.Task.WaitAsync(token);
+            }
+            lock (bothReady)
+            {
+                Claims++;
+                var transition = ManagedRunLifecycle.Decide(State, decision, Archived, DateTimeOffset.UtcNow);
+                State = transition.State;
+                return new(transition.Outcome, State, 1);
+            }
         }
     }
 

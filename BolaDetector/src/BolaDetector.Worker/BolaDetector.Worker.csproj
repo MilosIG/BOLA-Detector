@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../BolaDetector.Application/BolaDetector.Application.csproj" />
+    <ProjectReference Include="../BolaDetector.Infrastructure/BolaDetector.Infrastructure.csproj" />
+    <InternalsVisibleTo Include="BolaDetector.IntegrationTests" />
+  </ItemGroup>
+</Project>
