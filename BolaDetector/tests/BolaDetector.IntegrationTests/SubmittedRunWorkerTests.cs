@@ -30,6 +30,7 @@ public sealed class SubmittedRunWorkerTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         await worker.StartAsync(default);
         await probe.TwoActive.Task.WaitAsync(timeout.Token);
+        Assert.That(probe.Delay.Task.IsCompleted, Is.False, "The inter-poll delay must follow active work.");
         var shutdown = worker.StopAsync(timeout.Token);
         try
         {

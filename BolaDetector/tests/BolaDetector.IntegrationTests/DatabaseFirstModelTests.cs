@@ -35,6 +35,29 @@ public sealed class DatabaseFirstModelTests
     ];
 
     [Test]
+    public void ManagedRunReferencesPreserveProjectAndRunScopeThroughTheGraph()
+    {
+        using var context = CreateContext("Server=127.0.0.1;Database=bola;GuidFormat=None");
+        var tables = context.GetService<IDesignTimeModel>().Model.GetRelationalModel().Tables.ToDictionary(table => table.Name);
+        void AssertReference(string source, string columns, string target)
+        {
+            var link = tables[source].ForeignKeyConstraints.Single(key => key.PrincipalTable == tables[target]);
+            Assert.That(ColumnNames(link.Columns), Is.EqualTo(columns), source);
+            Assert.That(ColumnNames(link.PrincipalColumns), Is.EqualTo(ColumnNames(tables[target].PrimaryKey!.Columns)), target);
+            Assert.That(link.OnDeleteAction, Is.EqualTo(ReferentialAction.Restrict), source);
+        }
+
+        Assert.That(ColumnNames(tables["detection_runs"].PrimaryKey!.Columns), Is.EqualTo("project_id,run_id"));
+        AssertReference("detection_runs", "project_id", "projects");
+        AssertReference("detection_runs", "project_id,configuration_version_no", "detection_configuration_versions");
+        AssertReference("detection_configuration_versions", "project_id,authorization_version_no", "authorization_model_versions");
+        AssertReference("detection_configuration_versions", "project_id,openapi_version_no", "openapi_specification_versions");
+        AssertReference("scenario_executions", "project_id,run_id", "detection_runs");
+        AssertReference("findings", "project_id,run_id,execution_id", "scenario_executions");
+        AssertReference("detection_reports", "project_id,run_id", "detection_runs");
+    }
+
+    [Test]
     public void ModelPreservesPhysicalKeysAndStoreTypes()
     {
         using var context = CreateContext("Server=127.0.0.1;Database=bola;GuidFormat=None");

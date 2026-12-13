@@ -1,4 +1,5 @@
 using BolaDetector.Application;
+using BolaDetector.Domain;
 using BolaDetector.Infrastructure;
 using BolaDetector.Infrastructure.Persistence;
 using BolaDetector.Worker;
@@ -44,6 +45,32 @@ public sealed class SubmittedRunDiscoveryTests
         Assert.That(sql, Does.Contain("LIMIT").And.Contain("submitted").And.Contain("managed").And.Contain("archived_at"));
         Assert.That(sql, Does.Match(@"ORDER BY .*created_at.*, .*project_id.*, .*run_id"));
         Assert.That(sql, Does.Not.Contain("evidence").And.Not.Contain("configuration_versions"));
+    }
+
+    [Test]
+    public void InvalidSubmittedTimestampsCannotStarveAClaimableRun()
+    {
+        var project = new ProjectEntity { OwnerUserId = "fixture", ProjectId = Guid.NewGuid().ToByteArray(true) };
+        DetectionRunEntity Row(int second) => new()
+        {
+            Project = project,
+            ProjectId = project.ProjectId,
+            RunId = Guid.NewGuid().ToByteArray(true),
+            RunKind = "managed",
+            Status = "submitted",
+            CreatedAt = DateTime.UnixEpoch.AddSeconds(second),
+            ConfigurationVersionNo = 1
+        };
+        var started = Row(0);
+        started.StartedAt = started.CreatedAt;
+        var finished = Row(1);
+        finished.FinishedAt = finished.CreatedAt;
+        var valid = Row(2);
+        var rows = new[] { started, finished, valid };
+        var claimable = rows.Single(row => ManagedRunLifecycle.Decide(
+            new(row.RunKind, row.Status, row.CreatedAt, row.StartedAt, row.FinishedAt),
+            ManagedRunDecision.Claim, false, DateTimeOffset.UnixEpoch).Outcome == RunLifecycleOutcome.Transitioned);
+        Assert.That(EfSubmittedRunDiscovery.Candidates(rows.AsQueryable(), 1).Single().Run, Is.EqualTo(claimable.RunId));
     }
 
     [Test]

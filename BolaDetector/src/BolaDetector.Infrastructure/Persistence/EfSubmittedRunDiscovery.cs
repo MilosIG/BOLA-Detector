@@ -16,6 +16,7 @@ internal sealed class EfSubmittedRunDiscovery(BolaDbContext database) : ISubmitt
 
     internal static IQueryable<CandidateRow> Candidates(IQueryable<DetectionRunEntity> runs, int take) =>
         runs.Where(row => row.RunKind == "managed" && row.Status == "submitted" &&
+                row.StartedAt == null && row.FinishedAt == null &&
                 row.ConfigurationVersionNo > 0 && row.Project.ArchivedAt == null)
             .OrderBy(row => row.CreatedAt).ThenBy(row => row.ProjectId).ThenBy(row => row.RunId)
             .Take(take)

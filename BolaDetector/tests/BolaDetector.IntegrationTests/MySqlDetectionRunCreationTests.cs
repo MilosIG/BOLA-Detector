@@ -1,5 +1,6 @@
 using System.Text;
 using BolaDetector.Application;
+using BolaDetector.Domain;
 using BolaDetector.Infrastructure;
 using BolaDetector.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
@@ -128,7 +129,7 @@ public sealed partial class MySqlPersistenceTests
             Assert.That(await fresh.Set<RunLifecycleEntity>().AnyAsync(row => row.ProjectId == key, token), Is.False);
             Assert.That(await fresh.Set<ReportAssessmentEntity>().AnyAsync(row => row.ProjectId == key, token), Is.False);
             Assert.That(await fresh.Set<ReplayArtifactEntity>().AnyAsync(row => row.ProjectId == key, token), Is.False);
-            await VerifyRunReadsAsync(fresh, owner, otherOwner, project, otherProject, initial, historical.RunId, analysis.RunId, managed, token);
+            await VerifyRunReadsAsync(factory, fresh, owner, otherOwner, project, otherProject, initial, historical.RunId, analysis.RunId, managed, token);
 
             async Task<string> WriteAsync(string operation, CoordinationContexts contexts, CancellationToken cancellation)
             {
@@ -172,7 +173,7 @@ public sealed partial class MySqlPersistenceTests
             : new(version, null, [], 1, "{\"fixtureModel\":true}", 1, $$"""{"fixtureVersion":{{version}}}""", Timestamp);
     }
 
-    private static async Task VerifyRunReadsAsync(BolaDbContext fresh, string owner, string otherOwner, Guid project,
+    private static async Task VerifyRunReadsAsync(IDbContextFactory<BolaDbContext> factory, BolaDbContext fresh, string owner, string otherOwner, Guid project,
         Guid otherProject, SubmittedDetectionRun initial, Guid historical, Guid analysis, DetectionRunEntity[] managed, CancellationToken token)
     {
         var reader = new ReadDetectionRuns(new EfDetectionRunReader(fresh));
@@ -201,14 +202,15 @@ public sealed partial class MySqlPersistenceTests
         Assert.That(await reader.DetailsAsync(owner, project, analysis, token), Is.Null);
         Assert.That((await reader.ListAsync(otherOwner, project, new(100), token)).Items, Is.Empty);
         Assert.That(fresh.ChangeTracker.Entries(), Is.Empty);
-        // Seed a finished state directly in the fixture to verify nullable UTC metadata.
-        var key = project.ToByteArray(bigEndian: true);
-        var runKey = initial.RunId.ToByteArray(bigEndian: true);
-        await fresh.Set<DetectionRunEntity>().Where(row => row.ProjectId == key && row.RunId == runKey)
-            .ExecuteUpdateAsync(fields => fields.SetProperty(row => row.Status, "completed")
-                .SetProperty(row => row.StartedAt, Timestamp).SetProperty(row => row.FinishedAt, Timestamp.AddSeconds(1)), token);
+        // Verify nullable UTC metadata through supported transitions, without fabricating completion.
+        var claim = new EfDetectionRunLifecycleStore(factory, new CoordinationClock(Timestamp));
+        var finish = new EfDetectionRunLifecycleStore(factory, new CoordinationClock(Timestamp.AddSeconds(1)));
+        Assert.That((await claim.ApplyAsync(project, initial.RunId, ManagedRunDecision.Claim, token)).Outcome,
+            Is.EqualTo(RunLifecycleOutcome.Transitioned));
+        Assert.That((await finish.ApplyAsync(project, initial.RunId, ManagedRunDecision.Incomplete, token)).Outcome,
+            Is.EqualTo(RunLifecycleOutcome.Transitioned));
         var finished = await reader.DetailsAsync(owner, project, initial.RunId, token);
-        Assert.That(finished, Is.EqualTo(initial with { Status = "completed", StartedAt = Timestamp, FinishedAt = Timestamp.AddSeconds(1) }));
+        Assert.That(finished, Is.EqualTo(initial with { Status = "incomplete", StartedAt = Timestamp, FinishedAt = Timestamp.AddSeconds(1) }));
         Assert.That(finished!.StartedAt!.Value.Kind, Is.EqualTo(DateTimeKind.Utc));
         Assert.That(finished.FinishedAt!.Value.Kind, Is.EqualTo(DateTimeKind.Utc));
         Assert.That(await reader.DetailsAsync(owner, project, initial.RunId, token), Is.EqualTo(finished));

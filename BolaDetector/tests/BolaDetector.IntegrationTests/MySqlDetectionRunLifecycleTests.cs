@@ -23,6 +23,8 @@ public sealed partial class MySqlPersistenceTests
     [TestCase("queued-cancel", "queued-cancel", "Transitioned", "Repeated", "cancelled")]
     [TestCase("claim", "queued-cancel", "Transitioned", "StateConflict", "running")]
     [TestCase("fail", "incomplete", "Transitioned", "StateConflict", "failed")]
+    [TestCase("fail", "reconcile", "Transitioned", "StateConflict", "failed")]
+    [TestCase("reconcile", "fail", "Transitioned", "StateConflict", "incomplete")]
     [TestCase("claim", "interrupt", "Transitioned", "interrupted", "running")]
     public async Task LifecycleSerializesAndPreservesRunMetadata(string firstOperation, string secondOperation,
         string firstExpected, string secondExpected, string expectedStatus)
@@ -94,7 +96,7 @@ public sealed partial class MySqlPersistenceTests
                 Assert.That(await new EfDetectionRunReader(rolledBack).FindAsync(owner, project, run.RunId, token), Is.EqualTo(run));
             }
 
-            if (firstOperation == "fail")
+            if (firstOperation is "fail" or "reconcile")
                 Assert.That((await service.ClaimAsync(project, run.RunId, token)).Outcome, Is.EqualTo(RunLifecycleOutcome.Transitioned));
             var firstGate = new ProjectLockGate(pauseAfterLock: true);
             var secondGate = new ProjectLockGate(pauseAfterLock: false);
@@ -129,8 +131,8 @@ public sealed partial class MySqlPersistenceTests
             Assert.That(saved, Is.EqualTo(run with
             {
                 Status = expectedStatus,
-                StartedAt = expectedStatus is "running" or "failed" ? at : null,
-                FinishedAt = expectedStatus is "failed" or "cancelled" ? at : null
+                StartedAt = expectedStatus is "running" or "failed" or "incomplete" ? at : null,
+                FinishedAt = expectedStatus is "failed" or "cancelled" or "incomplete" ? at : null
             }));
 
             await AssertDiscoveryAsync(false);
@@ -177,7 +179,12 @@ public sealed partial class MySqlPersistenceTests
             }
             else
             {
-                var decision = expectedStatus == "failed" ? ManagedRunDecision.Fail : ManagedRunDecision.CancelSubmitted;
+                var decision = expectedStatus switch
+                {
+                    "incomplete" => ManagedRunDecision.Incomplete,
+                    "failed" => ManagedRunDecision.Fail,
+                    _ => ManagedRunDecision.CancelSubmitted
+                };
                 await VerifyRepeatAsync(decision, new("managed", saved!.Status, saved.CreatedAt, saved.StartedAt, saved.FinishedAt));
             }
 
@@ -214,6 +221,9 @@ public sealed partial class MySqlPersistenceTests
                         _ => ManagedRunDecision.Claim
                     };
                     var writer = new EfDetectionRunLifecycleStore(contexts, clock);
+                    if (operation == "reconcile")
+                        return (await new ReconcileInterruptedRun(writer).ExecuteAsync(project, run.RunId, at,
+                            ExecutionHandoff.PreviousExecutionStopped, cancellation)).Outcome.ToString();
                     if (operation == "queued-cancel")
                         return (await writer.CancelAsync(owner, project, run.RunId, cancellation)).Outcome.ToString();
                     return (await writer.ApplyAsync(project, run.RunId, decision, cancellation)).Outcome.ToString();

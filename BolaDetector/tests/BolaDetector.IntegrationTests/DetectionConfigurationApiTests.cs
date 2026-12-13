@@ -15,7 +15,7 @@ using static BolaDetector.IntegrationTests.AuthorizationModelApiTests;
 namespace BolaDetector.IntegrationTests;
 
 [TestFixture]
-public sealed class DetectionConfigurationApiTests
+public sealed partial class DetectionConfigurationApiTests
 {
     private static readonly Guid Project = Guid.NewGuid();
     private static readonly Guid OtherProject = Guid.NewGuid();
@@ -461,7 +461,7 @@ public sealed class DetectionConfigurationApiTests
         }
     }
 
-    private sealed class Store : IDetectionConfigurationStore, IAuthorizationModelStore, IOpenApiSpecificationStore,
+    private sealed partial class Store : IDetectionConfigurationStore, IAuthorizationModelStore, IOpenApiSpecificationStore,
         IProjectAccessReader, IManagedProjectReader
     {
         internal List<StoredConfiguration> Rows { get; } = [];
