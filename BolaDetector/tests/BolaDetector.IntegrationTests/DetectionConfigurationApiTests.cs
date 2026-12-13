@@ -2,6 +2,8 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using BolaDetector.Application;
+using BolaDetector.Domain;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -208,6 +210,90 @@ public sealed class DetectionConfigurationApiTests
         if (owner is not null)
             browser.DefaultRequestHeaders.Add("Cookie", CurrentUserTests.Ticket(app, owner));
         return browser;
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task PlansPinnedVersionAndOnlyFreshClaimReachesCompletionGate(bool mapped)
+    {
+        var store = new Store();
+        uint? specification = mapped ? 1u : null;
+        store.Rows.Add(new(new(Project, 1, 1, 2, specification, Timestamp, "fixture"), mapped ? Mapping : Json));
+        store.Rows.Add(new(new(Project, 2, 1, 1, null, Timestamp, "later"), "{}"));
+        var runs = new Runs(2, specification);
+        await using var app = Factory(store).WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        {
+            services.AddSingleton<IDetectionRunReader>(runs);
+            services.AddSingleton<IDetectionRunLifecycleStore>(runs);
+        }));
+        using var scope = app.Services.CreateScope();
+        var service = scope.ServiceProvider.GetRequiredService<PrepareManagedDetectionRun>();
+        var preview = await service.PlanAsync(Owner, Project, runs.Id, default);
+        Assert.That(preview.Plan, Is.EqualTo(new OfflineRunPlan(1, 2, specification, 1)));
+        Assert.That(runs.Claims, Is.Zero);
+        runs.Archived = true;
+        var archived = await service.PrepareAndClaimAsync(Owner, Project, runs.Id, default);
+        Assert.That(archived.Claim, Is.EqualTo(RunLifecycleOutcome.ProjectArchived));
+        runs.Archived = false;
+        var first = await service.PrepareAndClaimAsync(Owner, Project, runs.Id, default);
+        Assert.That(first.Execution, Is.EqualTo(ManagedExecutionStatus.CompletionDeferred));
+        var duplicate = await service.PrepareAndClaimAsync(Owner, Project, runs.Id, default);
+        Assert.That(duplicate.Execution, Is.EqualTo(ManagedExecutionStatus.ClaimRejected));
+        Assert.That(duplicate.Claim, Is.EqualTo(RunLifecycleOutcome.AlreadyClaimed));
+        Assert.That(runs.State.Status, Is.EqualTo("running"));
+    }
+
+    [TestCase("configuration", PreparationStatus.DependencyMissing)]
+    [TestCase("model", PreparationStatus.DependencyMissing)]
+    [TestCase("specification", PreparationStatus.DependencyMissing)]
+    [TestCase("modelMismatch", PreparationStatus.Invalid)]
+    [TestCase("mappingMismatch", PreparationStatus.Invalid)]
+    [TestCase("invalid", PreparationStatus.Invalid)]
+    [TestCase("owner", PreparationStatus.Missing)]
+    public async Task RejectsUnresolvedInputsWithoutClaim(string mode, PreparationStatus expected)
+    {
+        var store = new Store();
+        uint model = mode == "model" ? 3u : 1u;
+        uint? spec = mode == "specification" ? 3u : null;
+        var runs = new Runs(model, spec);
+        if (mode != "configuration")
+            store.Rows.Add(new(new(Project, 1, 1, mode == "modelMismatch" ? 2u : model,
+                mode == "mappingMismatch" ? 1u : spec, Timestamp, "fixture"),
+                mode == "invalid" ? "sensitive" : spec == null ? Json : Mapping));
+        await using var app = Factory(store).WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        {
+            services.AddSingleton<IDetectionRunReader>(runs);
+            services.AddSingleton<IDetectionRunLifecycleStore>(runs);
+        }));
+        using var scope = app.Services.CreateScope();
+        var service = scope.ServiceProvider.GetRequiredService<PrepareManagedDetectionRun>();
+        var result = await service.PrepareAndClaimAsync(mode == "owner" ? "other" : Owner, Project, runs.Id, default);
+        Assert.That(result, Is.EqualTo(new ManagedPreparation(expected)));
+        Assert.That(runs.Claims, Is.Zero);
+    }
+
+    private sealed class Runs(uint model, uint? spec) : IDetectionRunReader, IDetectionRunLifecycleStore
+    {
+        internal Guid Id { get; } = Guid.NewGuid();
+        internal bool Archived { get; set; }
+        internal int Claims { get; private set; }
+        internal ManagedRunState State { get; private set; } = new("managed", "submitted", Timestamp, null, null);
+
+        // Simulate concurrent callers that all observed submitted before the atomic claim.
+        public Task<SubmittedDetectionRun?> FindAsync(string owner, Guid project, Guid run, CancellationToken token) =>
+            Task.FromResult<SubmittedDetectionRun?>(owner == Owner && project == Project && run == Id
+                ? new(project, run, "managed", "submitted", 1, model, spec, Timestamp, null, null) : null);
+
+        public Task<IReadOnlyList<SubmittedDetectionRun>> ListAsync(string owner, Guid project,
+            DetectionRunQuery query, CancellationToken token) => throw new NotSupportedException();
+
+        public Task<RunLifecycleResult> ApplyAsync(Guid project, Guid run, ManagedRunDecision decision, CancellationToken token)
+        {
+            Claims++;
+            var transition = ManagedRunLifecycle.Decide(State, decision, Archived, DateTimeOffset.UtcNow);
+            State = transition.State;
+            return Task.FromResult(new RunLifecycleResult(transition.Outcome, State, 1));
+        }
     }
 
     private sealed class Store : IDetectionConfigurationStore, IAuthorizationModelStore, IOpenApiSpecificationStore,

@@ -16,22 +16,34 @@ public sealed class ManageDetectionConfigurations(IDetectionConfigurationStore s
     public async Task<ConfigurationWriteResult> SubmitAsync(string owner, Guid project, ConfigurationInput input, bool persist,
         CancellationToken token)
     {
+        var validation = await ValidateAsync(owner, project, input, token);
+        if (!persist || validation.Model is null)
+            return validation.Result;
+        return await store.AppendAsync(owner, project,
+            new(input, validation.Model, ImmutableArray.Create(ComputeDigest(input))), token);
+    }
+
+    internal async Task<(ConfigurationWriteResult Result, ValidatedDetectionConfiguration? Model, int? MappingCases)>
+        ValidateAsync(string owner, Guid project, ConfigurationInput input, CancellationToken token)
+    {
+        int? cases = null;
         ProjectScope.Validate(owner, project, token);
         if (input.SchemaVersion != 1)
-            return Invalid("DC_SCHEMA_VERSION", "schemaVersion");
+            return (Invalid("DC_SCHEMA_VERSION", "schemaVersion"), null, null);
         if (input.AuthorizationModelVersion == 0 || input.OpenApiSpecificationVersion == 0)
-            return Invalid("DC_REFERENCE", "configuration");
+            return (Invalid("DC_REFERENCE", "configuration"), null, null);
         if (Encoding.UTF8.GetByteCount(input.Json) > MaximumStoredJsonBytes)
-            return Invalid("DC_LIMIT", "configuration");
+            return (Invalid("DC_LIMIT", "configuration"), null, null);
 
         ValidatedDetectionConfiguration model;
         try
         {
             var stored = await models.ReadAsync(owner, project, input.AuthorizationModelVersion, token);
             if (stored is null)
-                return new(ConfigurationWriteStatus.DependencyMissing);
-            if (stored.Version.SchemaVersion != 1 || Encoding.UTF8.GetByteCount(stored.Json) > MaximumStoredJsonBytes)
-                return Invalid("DC_MODEL_SCHEMA", "authorizationModelVersion");
+                return (new(ConfigurationWriteStatus.DependencyMissing), null, null);
+            if (stored.Version.ProjectId != project || stored.Version.Version != input.AuthorizationModelVersion ||
+                stored.Version.SchemaVersion != 1 || Encoding.UTF8.GetByteCount(stored.Json) > MaximumStoredJsonBytes)
+                return (Invalid("DC_MODEL_SCHEMA", "authorizationModelVersion"), null, null);
             model = modelParser.Parse(stored.Json, token);
 
             if (input.OpenApiSpecificationVersion is { } specificationVersion)
@@ -39,31 +51,30 @@ public sealed class ManageDetectionConfigurations(IDetectionConfigurationStore s
                 var mapping = parser.ParseMapping(input.Json, token);
                 var specification = await specifications.ReadContentAsync(owner, project, specificationVersion, token);
                 if (specification is null)
-                    return new(ConfigurationWriteStatus.DependencyMissing);
-                if (!ValidateMapping(specification, mapping, model, token))
-                    return Invalid("DC_MAPPING_INCOMPATIBLE", "configuration");
+                    return (new(ConfigurationWriteStatus.DependencyMissing), null, null);
+                cases = CountMappingCases(specification, mapping, model, token);
+                if (cases is null)
+                    return (Invalid("DC_MAPPING_INCOMPATIBLE", "configuration"), null, null);
             }
             else
             {
                 modelParser.Parse(input.Json, token);
                 if (!parser.MatchesModel(input.Json, stored.Json))
-                    return Invalid("DC_MODEL_MISMATCH", "configuration");
+                    return (Invalid("DC_MODEL_MISMATCH", "configuration"), null, null);
             }
         }
         catch (ConfigurationValidationException error)
         {
-            return new(ConfigurationWriteStatus.Invalid, Errors: error.Errors.Take(8)
-                .Select(item => new ConfigurationValidationError(item.Code, "configuration", "The configuration was rejected.")).ToArray());
+            return (new(ConfigurationWriteStatus.Invalid, Errors: error.Errors.Take(8)
+                .Select(item => new ConfigurationValidationError(item.Code, "configuration", "The configuration was rejected.")).ToArray()), null, null);
         }
         catch (DecoderFallbackException)
         {
-            return Invalid("DC_SPEC_ENCODING", "openApiSpecificationVersion");
+            return (Invalid("DC_SPEC_ENCODING", "openApiSpecificationVersion"), null, null);
         }
 
         token.ThrowIfCancellationRequested();
-        return persist
-            ? await store.AppendAsync(owner, project, new(input, model, ImmutableArray.Create(ComputeDigest(input))), token)
-            : new(ConfigurationWriteStatus.Valid);
+        return (new(ConfigurationWriteStatus.Valid), model, cases);
     }
 
     public async Task<ConfigurationVersionPage> ListAsync(string owner, Guid project, uint? before, int limit, CancellationToken token)
@@ -87,32 +98,33 @@ public sealed class ManageDetectionConfigurations(IDetectionConfigurationStore s
         return digest.GetHashAndReset();
     }
 
-    private bool ValidateMapping(SpecificationContent specification, OpenApiMappingConfiguration mapping,
+    private int? CountMappingCases(SpecificationContent specification, OpenApiMappingConfiguration mapping,
         ValidatedDetectionConfiguration model, CancellationToken token)
     {
         if (specification.Bytes.Length is 0 or > ManageOpenApiSpecifications.MaximumBytes ||
             specification.Format is not ("json" or "yaml"))
-            return false;
+            return null;
         var bytes = specification.Bytes.AsSpan();
         if (bytes.StartsWith("\uFEFF"u8))
             bytes = bytes[3..];
         var format = specification.Format == "json" ? OpenApiDocumentFormat.Json : OpenApiDocumentFormat.Yaml;
         var inspection = inspector.InspectUpload(Utf8.GetString(bytes), format, token);
         if (!inspection.Succeeded)
-            return false;
+            return null;
         var discovery = discover.Execute(inspection, token);
         var mapped = mapper.Execute(discovery, mapping, model, token);
         if (!mapped.Succeeded)
-            return false;
+            return null;
         var resourcesByType = model.Resources.GroupBy(resource => resource.ResourceType, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
         var pairs = mapped.Operations.Where(operation => !operation.Excluded)
             .Sum(operation => (long)resourcesByType.GetValueOrDefault(operation.Rule!.ResourceType) * model.Identities.Count);
         if (pairs > 1_000_000)
-            return false;
+            return null;
         var coverage = analyzer.EvaluateValidatedMapping(mapped, model, token);
         var plan = planner.Execute(coverage, token);
-        return plan.Succeeded && consistency.Execute(inspection.Specification!, discovery, mapped, coverage, plan, token).Succeeded;
+        return plan.Succeeded && consistency.Execute(inspection.Specification!, discovery, mapped, coverage, plan, token).Succeeded
+            ? plan.Cases.Length : null;
     }
 
     private static ConfigurationWriteResult Invalid(string code, string path) =>

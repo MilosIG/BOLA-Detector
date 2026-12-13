@@ -22,6 +22,8 @@ builder.Services.AddScoped<ManageAuthorizationModels>();
 builder.Services.AddScoped<ManageDetectionConfigurations>();
 builder.Services.AddScoped<SubmitDetectionRun>();
 builder.Services.AddScoped<ReadDetectionRuns>();
+builder.Services.AddSingleton<IScenarioGenerator, BolaScenarioGenerator>();
+builder.Services.AddScoped<PrepareManagedDetectionRun>();
 builder.Services.AddSingleton<IManagedConfigurationParser, JsonManagedConfigurationParser>();
 builder.Services.AddSingleton<DiscoverOpenApi>();
 builder.Services.AddSingleton<MapOpenApiAuthorization>();
