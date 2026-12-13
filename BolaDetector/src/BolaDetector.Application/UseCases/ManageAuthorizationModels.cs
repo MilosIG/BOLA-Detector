@@ -36,7 +36,7 @@ public sealed class ManageAuthorizationModels(IAuthorizationModelParser parser, 
 
     public Task<ModelWriteResult> CreateAsync(string ownerId, Guid projectId, ushort schemaVersion, string json, CancellationToken token)
     {
-        ValidateScope(ownerId, projectId, token);
+        ProjectScope.Validate(ownerId, projectId, token);
         var errors = Validate(schemaVersion, json, token);
         if (errors.Count != 0)
         {
@@ -50,26 +50,10 @@ public sealed class ManageAuthorizationModels(IAuthorizationModelParser parser, 
 
     public async Task<ModelVersionPage> ListAsync(string ownerId, Guid projectId, uint? beforeVersion, int limit, CancellationToken token)
     {
-        ValidateScope(ownerId, projectId, token);
-        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, ProjectPageQuery.MaximumLimit);
-        if (beforeVersion == 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(beforeVersion));
-        }
+        ProjectScope.ValidateVersionPage(ownerId, projectId, beforeVersion, limit, token);
 
         var rows = await store.ReadVersionsAsync(ownerId, projectId, beforeVersion, limit + 1, token);
         var items = rows.Take(limit).ToArray();
         return new(items, rows.Count > limit ? items[^1].Version : null);
-    }
-
-    private static void ValidateScope(string ownerId, Guid projectId, CancellationToken token)
-    {
-        if (!PlatformUserId.IsValid(ownerId) || projectId == Guid.Empty)
-        {
-            throw new ArgumentException("A valid trusted owner and project ID are required.");
-        }
-
-        token.ThrowIfCancellationRequested();
     }
 }

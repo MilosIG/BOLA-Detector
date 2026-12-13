@@ -19,8 +19,7 @@ public sealed class DetectionRunQuery
             throw new ArgumentException("Unsupported managed run status.", nameof(status));
         if (configurationVersion == 0)
             throw new ArgumentOutOfRangeException(nameof(configurationVersion));
-        if (after is not null && (after.RunId == Guid.Empty || after.CreatedAt.Kind != DateTimeKind.Utc ||
-            after.CreatedAt.Year < 1000 || after.CreatedAt.Ticks % TimeSpan.TicksPerMicrosecond != 0))
+        if (after is not null && !PageBoundary.IsValid(after.CreatedAt, after.RunId))
             throw new ArgumentException("Invalid run boundary.", nameof(after));
 
         Limit = limit;
@@ -50,7 +49,7 @@ public sealed class ReadDetectionRuns(IDetectionRunReader reader)
 {
     public async Task<DetectionRunPage> ListAsync(string owner, Guid project, DetectionRunQuery query, CancellationToken token)
     {
-        ValidateScope(owner, project, token);
+        ProjectScope.Validate(owner, project, token);
         var rows = await reader.ListAsync(owner, project, query, token);
         var items = rows.Take(query.Limit).ToArray();
         return new(items, rows.Count > query.Limit ? new(items[^1].CreatedAt, items[^1].RunId) : null);
@@ -58,16 +57,9 @@ public sealed class ReadDetectionRuns(IDetectionRunReader reader)
 
     public Task<SubmittedDetectionRun?> DetailsAsync(string owner, Guid project, Guid run, CancellationToken token)
     {
-        ValidateScope(owner, project, token);
+        ProjectScope.Validate(owner, project, token);
         if (run == Guid.Empty)
             throw new ArgumentException("A run identifier is required.", nameof(run));
         return reader.FindAsync(owner, project, run, token);
-    }
-
-    private static void ValidateScope(string owner, Guid project, CancellationToken token)
-    {
-        if (!PlatformUserId.IsValid(owner) || project == Guid.Empty)
-            throw new ArgumentException("A trusted owner and project identifier are required.");
-        token.ThrowIfCancellationRequested();
     }
 }

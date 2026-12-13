@@ -12,6 +12,22 @@ namespace BolaDetector.IntegrationTests;
 
 public class ConfigurationFlowTests
 {
+    [Test]
+    public void DetectionComposition_ResolvesPortsWithoutRegisteringSessionData()
+    {
+        var services = new ServiceCollection().AddBolaDetection();
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateScopes = true,
+            ValidateOnBuild = true
+        });
+
+        Assert.That(provider.GetService<DetectionConfiguration>(), Is.Null);
+        Assert.That(provider.GetService<ValidatedDetectionConfiguration>(), Is.Null);
+        Assert.That(provider.GetRequiredService<RunDetection>(), Is.Not.Null);
+        Assert.That(provider.GetServices<IAuthorizationOracle>().Count(), Is.EqualTo(1));
+    }
+
     [TestCase("", "CFG_EMPTY_FILE", "$")]
     [TestCase("{bad", "CFG_INVALID_JSON", "$")]
     [TestCase("null", "CFG_INVALID_TYPE", "$")]

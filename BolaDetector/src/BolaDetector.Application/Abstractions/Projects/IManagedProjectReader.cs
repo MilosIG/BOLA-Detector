@@ -28,8 +28,7 @@ public sealed class ProjectPageQuery
 
         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, MaximumLimit);
-        if (after is not null && (after.Id == Guid.Empty || after.CreatedAt.Kind != DateTimeKind.Utc ||
-            after.CreatedAt.Year < 1000 || after.CreatedAt.Ticks % TimeSpan.TicksPerMicrosecond != 0))
+        if (after is not null && !PageBoundary.IsValid(after.CreatedAt, after.Id))
         {
             throw new ArgumentException("Invalid project page boundary.", nameof(after));
         }

@@ -235,6 +235,8 @@ public sealed class RegistrationTests
             builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ConnectionStrings:Default"] = connection,
+                // Test hosts must not require permission to write to the machine's Windows Event Log.
+                ["Logging:EventLog:LogLevel:Default"] = "None",
                 ["Registration:Enabled"] = enabled.ToString(),
                 ["Session:KeyRingPath"] = keyRing,
                 ["Session:AllowUnconfirmedDevelopmentAccounts"] = allowUnconfirmed.ToString()

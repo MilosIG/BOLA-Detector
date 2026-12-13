@@ -12,7 +12,7 @@ public sealed class ManageOpenApiSpecifications(IOpenApiUploadInspector inspecto
     public Task<SpecificationUploadResult> UploadAsync(string trustedOwnerId, Guid projectId, OpenApiDocumentFormat format,
         ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken)
     {
-        Validate(trustedOwnerId, projectId, cancellationToken);
+        ProjectScope.Validate(trustedOwnerId, projectId, cancellationToken);
         if (bytes.IsEmpty || bytes.Length > MaximumBytes)
         {
             return Task.FromResult(Invalid(bytes.IsEmpty ? "OA_EMPTY" : "OA_LIMIT",
@@ -51,13 +51,7 @@ public sealed class ManageOpenApiSpecifications(IOpenApiUploadInspector inspecto
     public async Task<SpecificationPage> ListAsync(string trustedOwnerId, Guid projectId, uint? beforeVersion, int limit,
         CancellationToken cancellationToken)
     {
-        Validate(trustedOwnerId, projectId, cancellationToken);
-        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, ProjectPageQuery.MaximumLimit);
-        if (beforeVersion == 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(beforeVersion));
-        }
+        ProjectScope.ValidateVersionPage(trustedOwnerId, projectId, beforeVersion, limit, cancellationToken);
 
         var rows = await store.ReadVersionsAsync(trustedOwnerId, projectId, beforeVersion, limit + 1, cancellationToken);
         var items = rows.Take(limit).ToArray();
@@ -66,14 +60,4 @@ public sealed class ManageOpenApiSpecifications(IOpenApiUploadInspector inspecto
 
     private static SpecificationUploadResult Invalid(string code, string message) =>
         new(SpecificationUploadStatus.Invalid, Diagnostics: [new(code, OpenApiDiagnosticSeverity.Error, "/", message)]);
-
-    private static void Validate(string trustedOwnerId, Guid projectId, CancellationToken cancellationToken)
-    {
-        if (!PlatformUserId.IsValid(trustedOwnerId) || projectId == Guid.Empty)
-        {
-            throw new ArgumentException("A valid trusted owner and project ID are required.");
-        }
-
-        cancellationToken.ThrowIfCancellationRequested();
-    }
 }

@@ -1,5 +1,5 @@
 {
-  "CreatedAt": "2026-11-30T11:18:05.1919873+00:00",
+  "CreatedAt": "2026-12-13T15:30:24.2115217+00:00",
   "Results": [
     {
       "ScenarioName": "alice: secureRead / doc-1",
@@ -15,7 +15,87 @@
       },
       "Verdict": "NoViolationObserved",
       "Explanation": "Authorized read matched the owner baseline.",
-      "Evidence": "Resource ID and protected fields matched."
+      "Evidence": "Resource ID and protected fields matched.",
+      "ReadEvidence": {
+        "Baseline": {
+          "ResourceIdentityVerified": true,
+          "ProtectedFields": "Complete",
+          "Issue": "None"
+        },
+        "Actual": {
+          "ResourceIdentityVerified": true,
+          "ProtectedFields": "Complete",
+          "Issue": "None"
+        },
+        "Fields": [
+          {
+            "Name": "title",
+            "Baseline": "Present",
+            "Actual": "Present",
+            "Comparison": "Equal"
+          }
+        ],
+        "ComparisonCompleteness": "Complete"
+      },
+      "ExecutionTrace": {
+        "ExecutionId": "024f4945-7405-4a86-b224-909a454a25e2",
+        "ScenarioId": "8aa917af-c733-411a-9be3-ba81f2471c35",
+        "Status": "Completed",
+        "Finding": null,
+        "Operation": {
+          "OperationId": "secureRead",
+          "Method": "GET",
+          "Path": "/secure/documents/{id}"
+        },
+        "Resource": {
+          "Id": "doc-1",
+          "OwnerId": "00000000-0000-0000-0000-00000000000a",
+          "OrganizationId": "00000000-0000-0000-0000-000000000001",
+          "ResourceType": "document"
+        },
+        "Actor": {
+          "Name": "alice",
+          "Id": "00000000-0000-0000-0000-00000000000a",
+          "OrganizationId": "00000000-0000-0000-0000-000000000001"
+        },
+        "Owner": {
+          "Name": "alice",
+          "Id": "00000000-0000-0000-0000-00000000000a",
+          "OrganizationId": "00000000-0000-0000-0000-000000000001"
+        },
+        "Rule": {
+          "ResourceType": "document",
+          "Action": "read",
+          "RequireOwner": true,
+          "RequireSameOrganization": true
+        },
+        "Evidence": {
+          "BaselineVerified": true,
+          "ProtectedDataMatched": true,
+          "Fingerprint": "30474BBF549A2BC0488B89CADA75166EE872A3D29BAF8F08F2626C14E58D198E",
+          "Details": {
+            "Baseline": {
+              "ResourceIdentityVerified": true,
+              "ProtectedFields": "Complete",
+              "Issue": "None"
+            },
+            "Actual": {
+              "ResourceIdentityVerified": true,
+              "ProtectedFields": "Complete",
+              "Issue": "None"
+            },
+            "Fields": [
+              {
+                "Name": "title",
+                "Baseline": "Present",
+                "Actual": "Present",
+                "Comparison": "Equal"
+              }
+            ],
+            "ComparisonCompleteness": "Complete"
+          }
+        }
+      }
     },
     {
       "ScenarioName": "bob: secureRead / doc-1",
@@ -31,7 +111,87 @@
       },
       "Verdict": "NoViolationObserved",
       "Explanation": "Unauthorized read was rejected and no matching protected data was observed.",
-      "Evidence": "HTTP 403; verified owner baseline."
+      "Evidence": "HTTP 403; verified owner baseline.",
+      "ReadEvidence": {
+        "Baseline": {
+          "ResourceIdentityVerified": true,
+          "ProtectedFields": "Complete",
+          "Issue": "None"
+        },
+        "Actual": {
+          "ResourceIdentityVerified": null,
+          "ProtectedFields": "Unavailable",
+          "Issue": "InvalidJson"
+        },
+        "Fields": [
+          {
+            "Name": "title",
+            "Baseline": "Present",
+            "Actual": "Unavailable",
+            "Comparison": "Unavailable"
+          }
+        ],
+        "ComparisonCompleteness": "Unavailable"
+      },
+      "ExecutionTrace": {
+        "ExecutionId": "db925d53-0879-4669-82fc-474df4c501e1",
+        "ScenarioId": "a50d9472-7f0a-4949-a681-3e9a00b9a603",
+        "Status": "Completed",
+        "Finding": null,
+        "Operation": {
+          "OperationId": "secureRead",
+          "Method": "GET",
+          "Path": "/secure/documents/{id}"
+        },
+        "Resource": {
+          "Id": "doc-1",
+          "OwnerId": "00000000-0000-0000-0000-00000000000a",
+          "OrganizationId": "00000000-0000-0000-0000-000000000001",
+          "ResourceType": "document"
+        },
+        "Actor": {
+          "Name": "bob",
+          "Id": "00000000-0000-0000-0000-00000000000b",
+          "OrganizationId": "00000000-0000-0000-0000-000000000001"
+        },
+        "Owner": {
+          "Name": "alice",
+          "Id": "00000000-0000-0000-0000-00000000000a",
+          "OrganizationId": "00000000-0000-0000-0000-000000000001"
+        },
+        "Rule": {
+          "ResourceType": "document",
+          "Action": "read",
+          "RequireOwner": true,
+          "RequireSameOrganization": true
+        },
+        "Evidence": {
+          "BaselineVerified": true,
+          "ProtectedDataMatched": false,
+          "Fingerprint": null,
+          "Details": {
+            "Baseline": {
+              "ResourceIdentityVerified": true,
+              "ProtectedFields": "Complete",
+              "Issue": "None"
+            },
+            "Actual": {
+              "ResourceIdentityVerified": null,
+              "ProtectedFields": "Unavailable",
+              "Issue": "InvalidJson"
+            },
+            "Fields": [
+              {
+                "Name": "title",
+                "Baseline": "Present",
+                "Actual": "Unavailable",
+                "Comparison": "Unavailable"
+              }
+            ],
+            "ComparisonCompleteness": "Unavailable"
+          }
+        }
+      }
     },
     {
       "ScenarioName": "alice: secureRead / doc-2",
@@ -47,7 +207,87 @@
       },
       "Verdict": "NoViolationObserved",
       "Explanation": "Unauthorized read was rejected and no matching protected data was observed.",
-      "Evidence": "HTTP 403; verified owner baseline."
+      "Evidence": "HTTP 403; verified owner baseline.",
+      "ReadEvidence": {
+        "Baseline": {
+          "ResourceIdentityVerified": true,
+          "ProtectedFields": "Complete",
+          "Issue": "None"
+        },
+        "Actual": {
+          "ResourceIdentityVerified": null,
+          "ProtectedFields": "Unavailable",
+          "Issue": "InvalidJson"
+        },
+        "Fields": [
+          {
+            "Name": "title",
+            "Baseline": "Present",
+            "Actual": "Unavailable",
+            "Comparison": "Unavailable"
+          }
+        ],
+        "ComparisonCompleteness": "Unavailable"
+      },
+      "ExecutionTrace": {
+        "ExecutionId": "8e5b61da-f3a5-464c-b347-e85e7687d3e5",
+        "ScenarioId": "ff79039a-08e6-4d2f-8381-5c771fb0382e",
+        "Status": "Completed",
+        "Finding": null,
+        "Operation": {
+          "OperationId": "secureRead",
+          "Method": "GET",
+          "Path": "/secure/documents/{id}"
+        },
+        "Resource": {
+          "Id": "doc-2",
+          "OwnerId": "00000000-0000-0000-0000-00000000000b",
+          "OrganizationId": "00000000-0000-0000-0000-000000000001",
+          "ResourceType": "document"
+        },
+        "Actor": {
+          "Name": "alice",
+          "Id": "00000000-0000-0000-0000-00000000000a",
+          "OrganizationId": "00000000-0000-0000-0000-000000000001"
+        },
+        "Owner": {
+          "Name": "bob",
+          "Id": "00000000-0000-0000-0000-00000000000b",
+          "OrganizationId": "00000000-0000-0000-0000-000000000001"
+        },
+        "Rule": {
+          "ResourceType": "document",
+          "Action": "read",
+          "RequireOwner": true,
+          "RequireSameOrganization": true
+        },
+        "Evidence": {
+          "BaselineVerified": true,
+          "ProtectedDataMatched": false,
+          "Fingerprint": null,
+          "Details": {
+            "Baseline": {
+              "ResourceIdentityVerified": true,
+              "ProtectedFields": "Complete",
+              "Issue": "None"
+            },
+            "Actual": {
+              "ResourceIdentityVerified": null,
+              "ProtectedFields": "Unavailable",
+              "Issue": "InvalidJson"
+            },
+            "Fields": [
+              {
+                "Name": "title",
+                "Baseline": "Present",
+                "Actual": "Unavailable",
+                "Comparison": "Unavailable"
+              }
+            ],
+            "ComparisonCompleteness": "Unavailable"
+          }
+        }
+      }
     },
     {
       "ScenarioName": "bob: secureRead / doc-2",
@@ -63,7 +303,87 @@
       },
       "Verdict": "NoViolationObserved",
       "Explanation": "Authorized read matched the owner baseline.",
-      "Evidence": "Resource ID and protected fields matched."
+      "Evidence": "Resource ID and protected fields matched.",
+      "ReadEvidence": {
+        "Baseline": {
+          "ResourceIdentityVerified": true,
+          "ProtectedFields": "Complete",
+          "Issue": "None"
+        },
+        "Actual": {
+          "ResourceIdentityVerified": true,
+          "ProtectedFields": "Complete",
+          "Issue": "None"
+        },
+        "Fields": [
+          {
+            "Name": "title",
+            "Baseline": "Present",
+            "Actual": "Present",
+            "Comparison": "Equal"
+          }
+        ],
+        "ComparisonCompleteness": "Complete"
+      },
+      "ExecutionTrace": {
+        "ExecutionId": "3da9df8c-474f-4e8a-bbff-fcca67cd96d4",
+        "ScenarioId": "73bd29c0-a8c5-4fab-af05-8a04397a6c63",
+        "Status": "Completed",
+        "Finding": null,
+        "Operation": {
+          "OperationId": "secureRead",
+          "Method": "GET",
+          "Path": "/secure/documents/{id}"
+        },
+        "Resource": {
+          "Id": "doc-2",
+          "OwnerId": "00000000-0000-0000-0000-00000000000b",
+          "OrganizationId": "00000000-0000-0000-0000-000000000001",
+          "ResourceType": "document"
+        },
+        "Actor": {
+          "Name": "bob",
+          "Id": "00000000-0000-0000-0000-00000000000b",
+          "OrganizationId": "00000000-0000-0000-0000-000000000001"
+        },
+        "Owner": {
+          "Name": "bob",
+          "Id": "00000000-0000-0000-0000-00000000000b",
+          "OrganizationId": "00000000-0000-0000-0000-000000000001"
+        },
+        "Rule": {
+          "ResourceType": "document",
+          "Action": "read",
+          "RequireOwner": true,
+          "RequireSameOrganization": true
+        },
+        "Evidence": {
+          "BaselineVerified": true,
+          "ProtectedDataMatched": true,
+          "Fingerprint": "F8161EF9541550619E2D908843283E572EBEF976CFF2276262FA706C92453981",
+          "Details": {
+            "Baseline": {
+              "ResourceIdentityVerified": true,
+              "ProtectedFields": "Complete",
+              "Issue": "None"
+            },
+            "Actual": {
+              "ResourceIdentityVerified": true,
+              "ProtectedFields": "Complete",
+              "Issue": "None"
+            },
+            "Fields": [
+              {
+                "Name": "title",
+                "Baseline": "Present",
+                "Actual": "Present",
+                "Comparison": "Equal"
+              }
+            ],
+            "ComparisonCompleteness": "Complete"
+          }
+        }
+      }
     },
     {
       "ScenarioName": "alice: vulnerableRead / doc-1",
@@ -79,7 +399,87 @@
       },
       "Verdict": "NoViolationObserved",
       "Explanation": "Authorized read matched the owner baseline.",
-      "Evidence": "Resource ID and protected fields matched."
+      "Evidence": "Resource ID and protected fields matched.",
+      "ReadEvidence": {
+        "Baseline": {
+          "ResourceIdentityVerified": true,
+          "ProtectedFields": "Complete",
+          "Issue": "None"
+        },
+        "Actual": {
+          "ResourceIdentityVerified": true,
+          "ProtectedFields": "Complete",
+          "Issue": "None"
+        },
+        "Fields": [
+          {
+            "Name": "title",
+            "Baseline": "Present",
+            "Actual": "Present",
+            "Comparison": "Equal"
+          }
+        ],
+        "ComparisonCompleteness": "Complete"
+      },
+      "ExecutionTrace": {
+        "ExecutionId": "d9b8724a-a14b-4de6-8a5c-2e6c290f4ab2",
+        "ScenarioId": "37fc4891-8680-4c03-9d6a-bdf25f8c845b",
+        "Status": "Completed",
+        "Finding": null,
+        "Operation": {
+          "OperationId": "vulnerableRead",
+          "Method": "GET",
+          "Path": "/vulnerable/documents/{id}"
+        },
+        "Resource": {
+          "Id": "doc-1",
+          "OwnerId": "00000000-0000-0000-0000-00000000000a",
+          "OrganizationId": "00000000-0000-0000-0000-000000000001",
+          "ResourceType": "document"
+        },
+        "Actor": {
+          "Name": "alice",
+          "Id": "00000000-0000-0000-0000-00000000000a",
+          "OrganizationId": "00000000-0000-0000-0000-000000000001"
+        },
+        "Owner": {
+          "Name": "alice",
+          "Id": "00000000-0000-0000-0000-00000000000a",
+          "OrganizationId": "00000000-0000-0000-0000-000000000001"
+        },
+        "Rule": {
+          "ResourceType": "document",
+          "Action": "read",
+          "RequireOwner": true,
+          "RequireSameOrganization": true
+        },
+        "Evidence": {
+          "BaselineVerified": true,
+          "ProtectedDataMatched": true,
+          "Fingerprint": "30474BBF549A2BC0488B89CADA75166EE872A3D29BAF8F08F2626C14E58D198E",
+          "Details": {
+            "Baseline": {
+              "ResourceIdentityVerified": true,
+              "ProtectedFields": "Complete",
+              "Issue": "None"
+            },
+            "Actual": {
+              "ResourceIdentityVerified": true,
+              "ProtectedFields": "Complete",
+              "Issue": "None"
+            },
+            "Fields": [
+              {
+                "Name": "title",
+                "Baseline": "Present",
+                "Actual": "Present",
+                "Comparison": "Equal"
+              }
+            ],
+            "ComparisonCompleteness": "Complete"
+          }
+        }
+      }
     },
     {
       "ScenarioName": "bob: vulnerableRead / doc-1",
@@ -95,7 +495,92 @@
       },
       "Verdict": "ConfirmedViolation",
       "Explanation": "Unauthorized identity received the resource\u0027s protected fields verified against the owner response.",
-      "Evidence": "Resource ID and protected fields matched; SHA-256=30474BBF549A2BC0488B89CADA75166EE872A3D29BAF8F08F2626C14E58D198E. Response content omitted."
+      "Evidence": "Resource ID and protected fields matched; SHA-256=30474BBF549A2BC0488B89CADA75166EE872A3D29BAF8F08F2626C14E58D198E. Response content omitted.",
+      "ReadEvidence": {
+        "Baseline": {
+          "ResourceIdentityVerified": true,
+          "ProtectedFields": "Complete",
+          "Issue": "None"
+        },
+        "Actual": {
+          "ResourceIdentityVerified": true,
+          "ProtectedFields": "Complete",
+          "Issue": "None"
+        },
+        "Fields": [
+          {
+            "Name": "title",
+            "Baseline": "Present",
+            "Actual": "Present",
+            "Comparison": "Equal"
+          }
+        ],
+        "ComparisonCompleteness": "Complete"
+      },
+      "ExecutionTrace": {
+        "ExecutionId": "0fb318d9-3315-46db-a1cf-59abded3f8c2",
+        "ScenarioId": "37cba491-085f-47c9-9c52-f6be05c7bc1c",
+        "Status": "Completed",
+        "Finding": {
+          "Id": "ec28fedd-e1eb-4635-aca3-126c9546d326",
+          "ExecutionId": "0fb318d9-3315-46db-a1cf-59abded3f8c2",
+          "Verdict": "ConfirmedViolation",
+          "Description": "Unauthorized identity received the resource\u0027s protected fields verified against the owner response."
+        },
+        "Operation": {
+          "OperationId": "vulnerableRead",
+          "Method": "GET",
+          "Path": "/vulnerable/documents/{id}"
+        },
+        "Resource": {
+          "Id": "doc-1",
+          "OwnerId": "00000000-0000-0000-0000-00000000000a",
+          "OrganizationId": "00000000-0000-0000-0000-000000000001",
+          "ResourceType": "document"
+        },
+        "Actor": {
+          "Name": "bob",
+          "Id": "00000000-0000-0000-0000-00000000000b",
+          "OrganizationId": "00000000-0000-0000-0000-000000000001"
+        },
+        "Owner": {
+          "Name": "alice",
+          "Id": "00000000-0000-0000-0000-00000000000a",
+          "OrganizationId": "00000000-0000-0000-0000-000000000001"
+        },
+        "Rule": {
+          "ResourceType": "document",
+          "Action": "read",
+          "RequireOwner": true,
+          "RequireSameOrganization": true
+        },
+        "Evidence": {
+          "BaselineVerified": true,
+          "ProtectedDataMatched": true,
+          "Fingerprint": "30474BBF549A2BC0488B89CADA75166EE872A3D29BAF8F08F2626C14E58D198E",
+          "Details": {
+            "Baseline": {
+              "ResourceIdentityVerified": true,
+              "ProtectedFields": "Complete",
+              "Issue": "None"
+            },
+            "Actual": {
+              "ResourceIdentityVerified": true,
+              "ProtectedFields": "Complete",
+              "Issue": "None"
+            },
+            "Fields": [
+              {
+                "Name": "title",
+                "Baseline": "Present",
+                "Actual": "Present",
+                "Comparison": "Equal"
+              }
+            ],
+            "ComparisonCompleteness": "Complete"
+          }
+        }
+      }
     },
     {
       "ScenarioName": "alice: vulnerableRead / doc-2",
@@ -111,7 +596,92 @@
       },
       "Verdict": "ConfirmedViolation",
       "Explanation": "Unauthorized identity received the resource\u0027s protected fields verified against the owner response.",
-      "Evidence": "Resource ID and protected fields matched; SHA-256=F8161EF9541550619E2D908843283E572EBEF976CFF2276262FA706C92453981. Response content omitted."
+      "Evidence": "Resource ID and protected fields matched; SHA-256=F8161EF9541550619E2D908843283E572EBEF976CFF2276262FA706C92453981. Response content omitted.",
+      "ReadEvidence": {
+        "Baseline": {
+          "ResourceIdentityVerified": true,
+          "ProtectedFields": "Complete",
+          "Issue": "None"
+        },
+        "Actual": {
+          "ResourceIdentityVerified": true,
+          "ProtectedFields": "Complete",
+          "Issue": "None"
+        },
+        "Fields": [
+          {
+            "Name": "title",
+            "Baseline": "Present",
+            "Actual": "Present",
+            "Comparison": "Equal"
+          }
+        ],
+        "ComparisonCompleteness": "Complete"
+      },
+      "ExecutionTrace": {
+        "ExecutionId": "fb37ae0d-aaac-49ca-9293-5e814533ac73",
+        "ScenarioId": "f0a0d658-e525-4697-b2e7-481c7d96a7f9",
+        "Status": "Completed",
+        "Finding": {
+          "Id": "140b2a3f-d750-4341-afad-13f92b8f43ab",
+          "ExecutionId": "fb37ae0d-aaac-49ca-9293-5e814533ac73",
+          "Verdict": "ConfirmedViolation",
+          "Description": "Unauthorized identity received the resource\u0027s protected fields verified against the owner response."
+        },
+        "Operation": {
+          "OperationId": "vulnerableRead",
+          "Method": "GET",
+          "Path": "/vulnerable/documents/{id}"
+        },
+        "Resource": {
+          "Id": "doc-2",
+          "OwnerId": "00000000-0000-0000-0000-00000000000b",
+          "OrganizationId": "00000000-0000-0000-0000-000000000001",
+          "ResourceType": "document"
+        },
+        "Actor": {
+          "Name": "alice",
+          "Id": "00000000-0000-0000-0000-00000000000a",
+          "OrganizationId": "00000000-0000-0000-0000-000000000001"
+        },
+        "Owner": {
+          "Name": "bob",
+          "Id": "00000000-0000-0000-0000-00000000000b",
+          "OrganizationId": "00000000-0000-0000-0000-000000000001"
+        },
+        "Rule": {
+          "ResourceType": "document",
+          "Action": "read",
+          "RequireOwner": true,
+          "RequireSameOrganization": true
+        },
+        "Evidence": {
+          "BaselineVerified": true,
+          "ProtectedDataMatched": true,
+          "Fingerprint": "F8161EF9541550619E2D908843283E572EBEF976CFF2276262FA706C92453981",
+          "Details": {
+            "Baseline": {
+              "ResourceIdentityVerified": true,
+              "ProtectedFields": "Complete",
+              "Issue": "None"
+            },
+            "Actual": {
+              "ResourceIdentityVerified": true,
+              "ProtectedFields": "Complete",
+              "Issue": "None"
+            },
+            "Fields": [
+              {
+                "Name": "title",
+                "Baseline": "Present",
+                "Actual": "Present",
+                "Comparison": "Equal"
+              }
+            ],
+            "ComparisonCompleteness": "Complete"
+          }
+        }
+      }
     },
     {
       "ScenarioName": "bob: vulnerableRead / doc-2",
@@ -127,7 +697,87 @@
       },
       "Verdict": "NoViolationObserved",
       "Explanation": "Authorized read matched the owner baseline.",
-      "Evidence": "Resource ID and protected fields matched."
+      "Evidence": "Resource ID and protected fields matched.",
+      "ReadEvidence": {
+        "Baseline": {
+          "ResourceIdentityVerified": true,
+          "ProtectedFields": "Complete",
+          "Issue": "None"
+        },
+        "Actual": {
+          "ResourceIdentityVerified": true,
+          "ProtectedFields": "Complete",
+          "Issue": "None"
+        },
+        "Fields": [
+          {
+            "Name": "title",
+            "Baseline": "Present",
+            "Actual": "Present",
+            "Comparison": "Equal"
+          }
+        ],
+        "ComparisonCompleteness": "Complete"
+      },
+      "ExecutionTrace": {
+        "ExecutionId": "0f87afb1-f14b-4df4-8f32-2cd69352d8ba",
+        "ScenarioId": "d36b3b08-21af-456e-aa15-843eb8862d14",
+        "Status": "Completed",
+        "Finding": null,
+        "Operation": {
+          "OperationId": "vulnerableRead",
+          "Method": "GET",
+          "Path": "/vulnerable/documents/{id}"
+        },
+        "Resource": {
+          "Id": "doc-2",
+          "OwnerId": "00000000-0000-0000-0000-00000000000b",
+          "OrganizationId": "00000000-0000-0000-0000-000000000001",
+          "ResourceType": "document"
+        },
+        "Actor": {
+          "Name": "bob",
+          "Id": "00000000-0000-0000-0000-00000000000b",
+          "OrganizationId": "00000000-0000-0000-0000-000000000001"
+        },
+        "Owner": {
+          "Name": "bob",
+          "Id": "00000000-0000-0000-0000-00000000000b",
+          "OrganizationId": "00000000-0000-0000-0000-000000000001"
+        },
+        "Rule": {
+          "ResourceType": "document",
+          "Action": "read",
+          "RequireOwner": true,
+          "RequireSameOrganization": true
+        },
+        "Evidence": {
+          "BaselineVerified": true,
+          "ProtectedDataMatched": true,
+          "Fingerprint": "F8161EF9541550619E2D908843283E572EBEF976CFF2276262FA706C92453981",
+          "Details": {
+            "Baseline": {
+              "ResourceIdentityVerified": true,
+              "ProtectedFields": "Complete",
+              "Issue": "None"
+            },
+            "Actual": {
+              "ResourceIdentityVerified": true,
+              "ProtectedFields": "Complete",
+              "Issue": "None"
+            },
+            "Fields": [
+              {
+                "Name": "title",
+                "Baseline": "Present",
+                "Actual": "Present",
+                "Comparison": "Equal"
+              }
+            ],
+            "ComparisonCompleteness": "Complete"
+          }
+        }
+      }
     }
   ],
   "Limitation": "Only the configured local operations and fixtures were tested; absence of findings does not prove API security."

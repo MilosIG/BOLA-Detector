@@ -13,7 +13,7 @@ internal sealed class PlatformErrorMiddleware(RequestDelegate next, ILogger<Plat
         }
         catch (Exception failure) when (!context.Response.HasStarted && !context.RequestAborted.IsCancellationRequested)
         {
-            logger.LogError("Platform request {TraceId} failed with {ErrorType}.", context.TraceIdentifier, failure.GetType().Name);
+            LogFailure(context.TraceIdentifier, failure.GetType().Name);
             context.Response.Clear();
             context.Response.Headers.CacheControl = "no-store";
             var response = failure switch
@@ -25,6 +25,19 @@ internal sealed class PlatformErrorMiddleware(RequestDelegate next, ILogger<Plat
                 _ => AuthenticationHttp.Problem(500, "internal_error", "The request could not be completed.")
             };
             await response.ExecuteAsync(context);
+        }
+    }
+
+    private void LogFailure(string traceId, string errorType)
+    {
+        try
+        {
+            logger.LogError("Platform request {TraceId} failed with {ErrorType}.", traceId, errorType);
+        }
+        catch (AggregateException)
+        {
+            // Microsoft.Extensions.Logging aggregates provider failures. Preserve the original HTTP result.
+            System.Diagnostics.Trace.TraceError("Platform request {0} failed with {1}. Logging provider unavailable.", traceId, errorType);
         }
     }
 }

@@ -1,8 +1,10 @@
+using System.Buffers.Binary;
 using System.Net;
 using System.Text.Json;
 using BolaDetector.Application;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -47,6 +49,29 @@ public sealed class ProjectReadTests
         Assert.That(empty.Cursor, Is.Null);
         Assert.That((await ReadPageAsync(owner, Managed + "&state=active&limit=100")).Ids, Is.EqualTo(new[] { Active.Id }));
         Assert.That((await ReadPageAsync(owner, Managed + "&state=archived")).Ids, Is.EqualTo(new[] { Archived.Id }));
+    }
+
+    [Test]
+    public async Task MalformedCursorBoundariesReturnBadRequestBeforeReadingProjects()
+    {
+        var reader = new Reader();
+        await using var factory = CreateFactory(reader);
+        using var browser = CreateBrowser(factory, Owner);
+        var bytes = new byte[26];
+        bytes[0] = 1;
+        foreach (var (ticks, id) in new[]
+        {
+            (-1L, Active.Id), (long.MaxValue, Active.Id), (0L, Active.Id),
+            (Timestamp.Ticks + 1, Active.Id), (Timestamp.Ticks, Guid.Empty)
+        })
+        {
+            BinaryPrimitives.WriteInt64BigEndian(bytes.AsSpan(2), ticks);
+            id.TryWriteBytes(bytes.AsSpan(10), bigEndian: true, out _);
+            using var response = await browser.GetAsync(Managed + "&cursor=" + WebEncoders.Base64UrlEncode(bytes));
+            await AssertProblemAsync(response, 400, "invalid_request");
+        }
+
+        Assert.That(reader.LastQuery, Is.Null);
     }
 
     [TestCase("view=invalid")]

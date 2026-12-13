@@ -37,6 +37,19 @@ public class DependencyRulesTests
     }
 
     [Test]
+    public void CoreServicesDoNotResolveDependenciesFromAServiceProvider()
+    {
+        var assemblies = new[] { typeof(AccessRule).Assembly, typeof(RunDetection).Assembly, typeof(DetectionEngine).Assembly };
+        var serviceLocators = assemblies.SelectMany(assembly => assembly.GetTypes())
+            .SelectMany(type => type.GetConstructors())
+            .Where(constructor => constructor.GetParameters()
+                .Any(parameter => typeof(IServiceProvider).IsAssignableFrom(parameter.ParameterType)))
+            .Select(constructor => constructor.DeclaringType!.FullName);
+
+        Assert.That(serviceLocators, Is.Empty, "Inject the required ports directly into core services.");
+    }
+
+    [Test]
     public void InfrastructureCompiledReferencesExcludeHttpAndAuthorizationFrameworks()
     {
         var names = typeof(EfApiProjectReader).Assembly.GetReferencedAssemblies().Select(reference => reference.Name!);

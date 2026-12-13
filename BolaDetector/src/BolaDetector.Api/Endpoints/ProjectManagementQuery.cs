@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Globalization;
 using BolaDetector.Application;
 using Microsoft.AspNetCore.WebUtilities;
 
@@ -13,7 +12,7 @@ internal static class ProjectManagementQuery
     internal static ProjectPageQuery? Parse(IQueryCollection query)
     {
         if (query.Any(parameter => !Keys.Contains(parameter.Key) || parameter.Value.Count != 1) ||
-            query["view"][0] != "managed")
+            !query.TryGetValue("view", out var view) || view[0] != "managed")
         {
             return null;
         }
@@ -25,10 +24,7 @@ internal static class ProjectManagementQuery
             "archived" => ProjectStateFilter.Archived,
             _ => (ProjectStateFilter?)null
         };
-        var limit = ProjectPageQuery.DefaultLimit;
-        if (state is null ||
-            (query.TryGetValue("limit", out var input) &&
-             !int.TryParse(input[0], NumberStyles.None, CultureInfo.InvariantCulture, out limit)))
+        if (state is null || !PageSize.TryRead(query, out var limit))
         {
             return null;
         }
@@ -43,14 +39,7 @@ internal static class ProjectManagementQuery
             }
         }
 
-        try
-        {
-            return new(state.Value, limit, after);
-        }
-        catch (ArgumentException)
-        {
-            return null;
-        }
+        return new(state.Value, limit, after);
     }
 
     internal static string Encode(ProjectPageBoundary boundary, ProjectStateFilter state)
@@ -65,26 +54,11 @@ internal static class ProjectManagementQuery
 
     private static ProjectPageBoundary? Decode(string? value, ProjectStateFilter state)
     {
-        if (value is not { Length: 35 })
-        {
+        Span<byte> bytes = stackalloc byte[CursorSize];
+        if (!PageCursor.TryDecode(value, bytes) || bytes[1] != (byte)state ||
+            !PageCursor.TryReadBoundary(bytes[2..], out var createdAt, out var id))
             return null;
-        }
 
-        try
-        {
-            var bytes = WebEncoders.Base64UrlDecode(value);
-            if (bytes.Length != CursorSize || bytes[0] != 1 || bytes[1] != (byte)state ||
-                WebEncoders.Base64UrlEncode(bytes) != value)
-            {
-                return null;
-            }
-
-            var createdAt = new DateTime(BinaryPrimitives.ReadInt64BigEndian(bytes.AsSpan(2, 8)), DateTimeKind.Utc);
-            return new(createdAt, new Guid(bytes.AsSpan(10), bigEndian: true));
-        }
-        catch (Exception failure) when (failure is FormatException or ArgumentOutOfRangeException)
-        {
-            return null;
-        }
+        return new(createdAt, id);
     }
 }

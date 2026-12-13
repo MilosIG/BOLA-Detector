@@ -35,6 +35,29 @@ public sealed class DetectionConfigurationApiTests
         """;
 
     [Test]
+    public async Task ConfigurationUseCaseRejectsInvalidScopeBeforeAccessingDependencies()
+    {
+        var store = new Store();
+        await using var app = Factory(store);
+        using var scope = app.Services.CreateScope();
+        var configurations = scope.ServiceProvider.GetRequiredService<ManageDetectionConfigurations>();
+        var input = new ConfigurationInput(1, 1, null, Json);
+
+        foreach (var (owner, project) in new[] { (" ", Project), (Owner, Guid.Empty) })
+        {
+            Assert.ThrowsAsync<ArgumentException>(() => configurations.SubmitAsync(owner, project, input, true, default));
+            Assert.ThrowsAsync<ArgumentException>(() => configurations.ListAsync(owner, project, null, 1, default));
+        }
+
+        Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => configurations.ListAsync(Owner, Project, 0, 1, default));
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        Assert.ThrowsAsync<OperationCanceledException>(() => configurations.ListAsync(Owner, Project, null, 1, cancelled.Token));
+        Assert.That(store.ReadCalls, Is.Zero);
+        Assert.That(store.Rows, Is.Empty);
+    }
+
+    [Test]
     public async Task VersionReferencesDryRunPaginationAndArchivedReadsArePreserved()
     {
         var store = new Store();
@@ -191,6 +214,7 @@ public sealed class DetectionConfigurationApiTests
         IProjectAccessReader, IManagedProjectReader
     {
         internal List<StoredConfiguration> Rows { get; } = [];
+        internal int ReadCalls { get; private set; }
         internal bool Archived { get; set; }
         internal bool FailWrites { get; init; }
 
@@ -211,10 +235,13 @@ public sealed class DetectionConfigurationApiTests
 
         public Task<StoredConfiguration?> ReadAsync(string owner, Guid project, uint version, CancellationToken token) =>
             Task.FromResult(Rows.SingleOrDefault(row => owner == Owner && row.Version.ProjectId == project && row.Version.Version == version));
-        public Task<IReadOnlyList<ConfigurationVersion>> ReadVersionsAsync(string owner, Guid project, uint? before, int take, CancellationToken token) =>
-            Task.FromResult<IReadOnlyList<ConfigurationVersion>>(Rows.Select(row => row.Version)
+        public Task<IReadOnlyList<ConfigurationVersion>> ReadVersionsAsync(string owner, Guid project, uint? before, int take, CancellationToken token)
+        {
+            ReadCalls++;
+            return Task.FromResult<IReadOnlyList<ConfigurationVersion>>(Rows.Select(row => row.Version)
                 .Where(row => owner == Owner && row.ProjectId == project && (before == null || row.Version < before))
                 .OrderByDescending(row => row.Version).Take(take).ToArray());
+        }
         public Task<ProjectAccessMetadata?> FindOwnedAsync(string owner, Guid project, CancellationToken token) =>
             Task.FromResult(owner == Owner && (project == Project || project == OtherProject)
                 ? new ProjectAccessMetadata(project, Archived) : null);
@@ -223,9 +250,12 @@ public sealed class DetectionConfigurationApiTests
                 ? new ProjectDetails(project, "Fixture", Timestamp, Archived ? Timestamp : null) : null);
         public Task<IReadOnlyList<ProjectDetails>> ReadPageAsync(string owner, ProjectPageQuery query, CancellationToken token) =>
             throw new NotSupportedException();
-        Task<StoredAuthorizationModel?> IAuthorizationModelStore.ReadAsync(string owner, Guid project, uint version, CancellationToken token) =>
-            Task.FromResult<StoredAuthorizationModel?>(CanReadDependency(owner, project, version)
+        Task<StoredAuthorizationModel?> IAuthorizationModelStore.ReadAsync(string owner, Guid project, uint version, CancellationToken token)
+        {
+            ReadCalls++;
+            return Task.FromResult<StoredAuthorizationModel?>(CanReadDependency(owner, project, version)
                 ? new(new(project, version, 1, Timestamp, "fixture"), Json) : null);
+        }
         public Task<SpecificationContent?> ReadContentAsync(string owner, Guid project, uint version, CancellationToken token) =>
             Task.FromResult<SpecificationContent?>(CanReadDependency(owner, project, version)
                 ? new(Encoding.UTF8.GetBytes(Specification), "json") : null);

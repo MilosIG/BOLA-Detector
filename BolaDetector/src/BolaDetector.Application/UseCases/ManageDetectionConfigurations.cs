@@ -16,7 +16,7 @@ public sealed class ManageDetectionConfigurations(IDetectionConfigurationStore s
     public async Task<ConfigurationWriteResult> SubmitAsync(string owner, Guid project, ConfigurationInput input, bool persist,
         CancellationToken token)
     {
-        token.ThrowIfCancellationRequested();
+        ProjectScope.Validate(owner, project, token);
         if (input.SchemaVersion != 1)
             return Invalid("DC_SCHEMA_VERSION", "schemaVersion");
         if (input.AuthorizationModelVersion == 0 || input.OpenApiSpecificationVersion == 0)
@@ -68,8 +68,7 @@ public sealed class ManageDetectionConfigurations(IDetectionConfigurationStore s
 
     public async Task<ConfigurationVersionPage> ListAsync(string owner, Guid project, uint? before, int limit, CancellationToken token)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, ProjectPageQuery.MaximumLimit);
+        ProjectScope.ValidateVersionPage(owner, project, before, limit, token);
         var rows = await store.ReadVersionsAsync(owner, project, before, limit + 1, token);
         var items = rows.Take(limit).ToArray();
         return new(items, rows.Count > limit ? items[^1].Version : null);

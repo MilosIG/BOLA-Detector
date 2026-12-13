@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using NUnit.Framework;
 
 namespace BolaDetector.IntegrationTests;
@@ -214,6 +215,9 @@ public sealed class DetectionRunCreationTests
     [TestCase("?limit=101")]
     [TestCase("?limit=1&LIMIT=2")]
     [TestCase("?status=unknown")]
+    [TestCase("?status=")]
+    [TestCase("?limit=2147483648")]
+    [TestCase("?configurationVersion=0")]
     [TestCase("?status=Running")]
     [TestCase("?configurationVersion=4294967296")]
     [TestCase("?cursor=invalid")]
@@ -224,6 +228,40 @@ public sealed class DetectionRunCreationTests
         using var browser = Browser(app, Owner);
         using var rejected = await browser.GetAsync(Route + query);
         await ProjectReadTests.AssertProblemAsync(rejected, 400, "invalid_request");
+    }
+
+    [Test]
+    public async Task RunListing_WhenLoggingProviderFails_PreservesSanitizedPersistenceError()
+    {
+        using var provider = new UnavailableLogProvider();
+        await using var factory = Factory(new() { FailReads = true });
+        await using var app = factory.WithWebHostBuilder(builder =>
+            builder.ConfigureServices(services => services.AddLogging(logging => logging.AddProvider(provider))));
+        using var browser = Browser(app, Owner);
+
+        using var failed = await browser.GetAsync(Route);
+
+        Assert.That(provider.Attempted, Is.True);
+        await ProjectReadTests.AssertProblemAsync(failed, 503, "platform_unavailable");
+        Assert.That(await failed.Content.ReadAsStringAsync(), Does.Not.Contain("fixture provider detail"));
+    }
+
+    private sealed class UnavailableLogProvider : ILoggerProvider, ILogger
+    {
+        public bool Attempted { get; private set; }
+        public ILogger CreateLogger(string categoryName) => this;
+        public bool IsEnabled(LogLevel logLevel) => logLevel == LogLevel.Error;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public void Dispose() { }
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (!IsEnabled(logLevel))
+                return;
+            Attempted = true;
+            throw new UnauthorizedAccessException("Synthetic log provider denied access.");
+        }
     }
 
     [Test]

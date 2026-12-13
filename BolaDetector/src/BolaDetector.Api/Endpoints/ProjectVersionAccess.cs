@@ -54,14 +54,10 @@ internal static class ProjectVersionAccess
 
     internal static bool TryReadPage(IQueryCollection query, out int limit, out uint? before)
     {
-        limit = ProjectPageQuery.DefaultLimit;
         before = null;
-        if (query.Any(entry => entry.Value.Count != 1 ||
+        if (!PageSize.TryRead(query, out limit) || query.Any(entry => entry.Value.Count != 1 ||
             (!string.Equals(entry.Key, "limit", StringComparison.OrdinalIgnoreCase) &&
-             !string.Equals(entry.Key, "beforeVersion", StringComparison.OrdinalIgnoreCase))) ||
-            (query.TryGetValue("limit", out var size) &&
-             (!int.TryParse(size[0], NumberStyles.None, CultureInfo.InvariantCulture, out limit) ||
-              limit is < 1 or > ProjectPageQuery.MaximumLimit)))
+             !string.Equals(entry.Key, "beforeVersion", StringComparison.OrdinalIgnoreCase))))
         {
             return false;
         }

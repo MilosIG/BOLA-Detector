@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Globalization;
 using BolaDetector.Application;
 using Microsoft.AspNetCore.WebUtilities;
 
@@ -16,12 +15,12 @@ internal static class DetectionRunPageQuery
         if (query.Any(entry => !Keys.Contains(entry.Key) || entry.Value.Count != 1))
             return null;
 
-        var limit = ProjectPageQuery.DefaultLimit;
-        if (query.TryGetValue("limit", out var size) &&
-            !int.TryParse(size[0], NumberStyles.None, CultureInfo.InvariantCulture, out limit))
+        if (!PageSize.TryRead(query, out var limit))
             return null;
 
         var status = query.TryGetValue("status", out var filter) ? filter[0] ?? "" : null;
+        if (status is not null && DetectionRunQuery.StatusCode(status) == 0)
+            return null;
         uint? version = null;
         if (query.TryGetValue("configurationVersion", out var configuration))
         {
@@ -30,15 +29,15 @@ internal static class DetectionRunPageQuery
             version = number;
         }
 
-        try
+        DetectionRunBoundary? after = null;
+        if (query.TryGetValue("cursor", out var value))
         {
-            var after = query.TryGetValue("cursor", out var value) ? Decode(value[0], project, status, version) : null;
-            return new(limit, status, version, after);
+            after = Decode(value[0], project, status, version);
+            if (after is null)
+                return null;
         }
-        catch (Exception failure) when (failure is ArgumentException or FormatException)
-        {
-            return null;
-        }
+
+        return new(limit, status, version, after);
     }
 
     internal static string Encode(Guid project, DetectionRunQuery query, DetectionRunBoundary boundary)
@@ -53,18 +52,15 @@ internal static class DetectionRunPageQuery
         return WebEncoders.Base64UrlEncode(bytes);
     }
 
-    private static DetectionRunBoundary Decode(string? value, Guid project, string? status, uint? version)
+    private static DetectionRunBoundary? Decode(string? value, Guid project, string? status, uint? version)
     {
-        if (value is not { Length: 62 })
-            throw new FormatException("Invalid cursor length.");
+        Span<byte> bytes = stackalloc byte[CursorSize];
+        if (!PageCursor.TryDecode(value, bytes) || bytes[1] != DetectionRunQuery.StatusCode(status) ||
+            BinaryPrimitives.ReadUInt32BigEndian(bytes[2..6]) != (version ?? 0) ||
+            new Guid(bytes[6..22], bigEndian: true) != project ||
+            !PageCursor.TryReadBoundary(bytes[22..], out var createdAt, out var id))
+            return null;
 
-        var bytes = WebEncoders.Base64UrlDecode(value);
-        if (bytes.Length != CursorSize || bytes[0] != 1 || bytes[1] != DetectionRunQuery.StatusCode(status) ||
-            BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2, 4)) != (version ?? 0) ||
-            new Guid(bytes.AsSpan(6, 16), bigEndian: true) != project || WebEncoders.Base64UrlEncode(bytes) != value)
-            throw new FormatException("Invalid cursor binding.");
-
-        return new(new DateTime(BinaryPrimitives.ReadInt64BigEndian(bytes.AsSpan(22, 8)), DateTimeKind.Utc),
-            new Guid(bytes.AsSpan(30), bigEndian: true));
+        return new(createdAt, id);
     }
 }
